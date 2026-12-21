@@ -1,0 +1,80 @@
+"""Tampilan teks: katalog, hasil cek, dan grid jadwal mingguan."""
+from .model import HARI, format_jam
+
+
+def tampil_katalog(rencana, mustahil=()):
+    baris = []
+    judul = "Katalog mata kuliah"
+    if rencana.nama:
+        judul += " — %s" % rencana.nama
+    baris.append(judul)
+    baris.append("Batas SKS: %d | total SKS katalog: %d (wajib %d)"
+                 % (rencana.batas_sks, rencana.total_sks_semua,
+                    rencana.total_sks_wajib))
+    if rencana.total_sks_wajib > rencana.batas_sks:
+        baris.append("PERINGATAN: SKS wajib saja (%d) sudah melewati batas %d."
+                     % (rencana.total_sks_wajib, rencana.batas_sks))
+    baris.append("")
+    for mk in rencana.mata_kuliah:
+        baris.append("%s %s (%d SKS, %s)"
+                     % (mk.kode, mk.nama, mk.sks,
+                        "wajib" if mk.wajib else "pilihan"))
+        for p in mk.pilihan:
+            jadwal = "; ".join(per.label() for per in p.pertemuan)
+            dosen = " — %s" % p.dosen if p.dosen else ""
+            baris.append("  kelas %-4s %s%s" % (p.kelas, jadwal, dosen))
+    if mustahil:
+        baris.append("")
+        baris.append("Pasangan yang tidak bisa diambil bersamaan "
+                     "(semua kombinasi kelasnya bentrok):")
+        for a, b in mustahil:
+            baris.append("  %s %s  x  %s %s" % (a.kode, a.nama, b.kode, b.nama))
+    return "\n".join(baris)
+
+
+def tampil_grid(terpilih):
+    """Grid mingguan sederhana: per hari, pertemuan urut jam."""
+    per_hari = {i: [] for i in range(7)}
+    for mk, p in terpilih:
+        for per in p.pertemuan:
+            per_hari[per.hari].append((per.mulai, per.selesai, mk, p, per))
+    baris = ["Jadwal mingguan:"]
+    ada = False
+    for hari in range(7):
+        isi = sorted(per_hari[hari])
+        if not isi:
+            continue
+        ada = True
+        baris.append("  %s" % HARI[hari])
+        for mulai, selesai, mk, p, per in isi:
+            ruang = " (%s)" % per.ruang if per.ruang else ""
+            baris.append("    %s-%s  %s %s kelas %s%s"
+                         % (format_jam(mulai), format_jam(selesai),
+                            mk.kode, mk.nama, p.kelas, ruang))
+    if not ada:
+        baris.append("  (kosong)")
+    return "\n".join(baris)
+
+
+def tampil_hasil_cek(hasil):
+    baris = ["Pilihan diperiksa: %s"
+             % ", ".join("%s=%s" % (mk.kode, p.kelas)
+                         for mk, p in hasil.terpilih),
+             "Total SKS: %d dari batas %d" % (hasil.total_sks, hasil.batas_sks)]
+    if hasil.lewat_batas:
+        baris.append("LEWAT BATAS: kelebihan %d SKS."
+                     % (hasil.total_sks - hasil.batas_sks))
+    if hasil.bentrok:
+        baris.append("Bentrok ditemukan (%d):" % len(hasil.bentrok))
+        for b in hasil.bentrok:
+            baris.append("  - %s" % b.label())
+    if hasil.wajib_belum:
+        baris.append("Mata kuliah wajib belum dipilih: %s"
+                     % ", ".join("%s %s" % (mk.kode, mk.nama)
+                                 for mk in hasil.wajib_belum))
+    baris.append("Hasil: %s" % ("AMAN, tidak ada bentrok dan SKS cukup."
+                                if hasil.aman else
+                                "BELUM AMAN, perbaiki yang di atas."))
+    baris.append("")
+    baris.append(tampil_grid(hasil.terpilih))
+    return "\n".join(baris)
