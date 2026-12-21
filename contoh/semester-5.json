@@ -1,0 +1,194 @@
+{
+  "batas_sks": 24,
+  "mata_kuliah": [
+    {
+      "kode": "IF301",
+      "nama": "Basis Data",
+      "pilihan": [
+        {
+          "dosen": "Dr. Siti Aminah, M.T.",
+          "hari": "Senin",
+          "kelas": "A",
+          "mulai": "08:00",
+          "ruang": "R.301",
+          "selesai": "10:30"
+        },
+        {
+          "dosen": "Dr. Budi Hartono, M.Kom.",
+          "kelas": "B",
+          "pertemuan": [
+            {
+              "hari": "Selasa",
+              "mulai": "13:00",
+              "ruang": "R.302",
+              "selesai": "14:40"
+            },
+            {
+              "hari": "Kamis",
+              "mulai": "13:00",
+              "ruang": "Lab Basis Data",
+              "selesai": "15:30"
+            }
+          ]
+        }
+      ],
+      "sks": 3,
+      "wajib": true
+    },
+    {
+      "kode": "IF302",
+      "nama": "Sistem Operasi",
+      "pilihan": [
+        {
+          "dosen": "Ir. Andi Wijaya, M.T.",
+          "hari": "Senin",
+          "kelas": "A",
+          "mulai": "10:30",
+          "ruang": "R.301",
+          "selesai": "13:00"
+        },
+        {
+          "dosen": "Dr. Rina Marlina, M.Kom.",
+          "hari": "Rabu",
+          "kelas": "B",
+          "mulai": "13:00",
+          "ruang": "R.304",
+          "selesai": "15:30"
+        }
+      ],
+      "sks": 3,
+      "wajib": true
+    },
+    {
+      "kode": "IF303",
+      "nama": "Jaringan Komputer",
+      "pilihan": [
+        {
+          "dosen": "Dr. Dedi Supriadi, M.T.",
+          "kelas": "A",
+          "pertemuan": [
+            {
+              "hari": "Rabu",
+              "mulai": "13:00",
+              "ruang": "R.305",
+              "selesai": "14:40"
+            },
+            {
+              "hari": "Jumat",
+              "mulai": "08:00",
+              "ruang": "Lab Jaringan",
+              "selesai": "09:40"
+            }
+          ]
+        },
+        {
+          "dosen": "Dr. Dedi Supriadi, M.T.",
+          "hari": "Kamis",
+          "kelas": "B",
+          "mulai": "08:00",
+          "ruang": "R.305",
+          "selesai": "10:30"
+        }
+      ],
+      "sks": 3,
+      "wajib": true
+    },
+    {
+      "kode": "IF304",
+      "nama": "Rekayasa Perangkat Lunak",
+      "pilihan": [
+        {
+          "dosen": "Dr. Maya Kusuma, M.Kom.",
+          "hari": "Selasa",
+          "kelas": "A",
+          "mulai": "08:00",
+          "ruang": "R.306",
+          "selesai": "10:30"
+        },
+        {
+          "dosen": "Dr. Maya Kusuma, M.Kom.",
+          "hari": "Jumat",
+          "kelas": "B",
+          "mulai": "13:00",
+          "ruang": "R.306",
+          "selesai": "15:30"
+        }
+      ],
+      "sks": 3,
+      "wajib": true
+    },
+    {
+      "kode": "IF305",
+      "nama": "Pemrograman Web",
+      "pilihan": [
+        {
+          "dosen": "Fajar Nugroho, M.Kom.",
+          "hari": "Kamis",
+          "kelas": "A",
+          "mulai": "10:30",
+          "ruang": "Lab Web",
+          "selesai": "13:00"
+        },
+        {
+          "dosen": "Fajar Nugroho, M.Kom.",
+          "hari": "Senin",
+          "kelas": "B",
+          "mulai": "13:00",
+          "ruang": "Lab Web",
+          "selesai": "15:30"
+        }
+      ],
+      "sks": 3,
+      "wajib": true
+    },
+    {
+      "kode": "IF306",
+      "nama": "Kecerdasan Buatan",
+      "pilihan": [
+        {
+          "dosen": "Dr. Lilis Suryani, M.T.",
+          "hari": "Jumat",
+          "kelas": "A",
+          "mulai": "10:00",
+          "ruang": "R.307",
+          "selesai": "11:40"
+        },
+        {
+          "dosen": "Dr. Lilis Suryani, M.T.",
+          "hari": "Rabu",
+          "kelas": "B",
+          "mulai": "10:30",
+          "ruang": "R.307",
+          "selesai": "12:10"
+        }
+      ],
+      "sks": 2,
+      "wajib": false
+    },
+    {
+      "kode": "IF307",
+      "nama": "Keamanan Informasi",
+      "pilihan": [
+        {
+          "dosen": "Dr. Hendra Gunawan, M.Kom.",
+          "hari": "Selasa",
+          "kelas": "A",
+          "mulai": "10:30",
+          "ruang": "R.308",
+          "selesai": "12:10"
+        },
+        {
+          "dosen": "Dr. Hendra Gunawan, M.Kom.",
+          "hari": "Kamis",
+          "kelas": "B",
+          "mulai": "15:30",
+          "ruang": "R.308",
+          "selesai": "17:10"
+        }
+      ],
+      "sks": 2,
+      "wajib": false
+    }
+  ],
+  "nama": "Semester 5 — Teknik Informatika"
+}

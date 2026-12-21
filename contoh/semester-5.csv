@@ -1,0 +1,17 @@
+kode,nama,sks,kelas,hari,mulai,selesai,ruang,dosen,wajib
+IF301,Basis Data,3,A,Senin,08:00,10:30,R.301,"Dr. Siti Aminah, M.T.",ya
+IF301,Basis Data,3,B,Selasa,13:00,14:40,R.302,"Dr. Budi Hartono, M.Kom.",ya
+IF301,Basis Data,3,B,Kamis,13:00,15:30,Lab Basis Data,"Dr. Budi Hartono, M.Kom.",ya
+IF302,Sistem Operasi,3,A,Senin,10:30,13:00,R.301,"Ir. Andi Wijaya, M.T.",ya
+IF302,Sistem Operasi,3,B,Rabu,13:00,15:30,R.304,"Dr. Rina Marlina, M.Kom.",ya
+IF303,Jaringan Komputer,3,A,Rabu,13:00,14:40,R.305,"Dr. Dedi Supriadi, M.T.",ya
+IF303,Jaringan Komputer,3,A,Jumat,08:00,09:40,Lab Jaringan,"Dr. Dedi Supriadi, M.T.",ya
+IF303,Jaringan Komputer,3,B,Kamis,08:00,10:30,R.305,"Dr. Dedi Supriadi, M.T.",ya
+IF304,Rekayasa Perangkat Lunak,3,A,Selasa,08:00,10:30,R.306,"Dr. Maya Kusuma, M.Kom.",ya
+IF304,Rekayasa Perangkat Lunak,3,B,Jumat,13:00,15:30,R.306,"Dr. Maya Kusuma, M.Kom.",ya
+IF305,Pemrograman Web,3,A,Kamis,10:30,13:00,Lab Web,"Fajar Nugroho, M.Kom.",ya
+IF305,Pemrograman Web,3,B,Senin,13:00,15:30,Lab Web,"Fajar Nugroho, M.Kom.",ya
+IF306,Kecerdasan Buatan,2,A,Jumat,10:00,11:40,R.307,"Dr. Lilis Suryani, M.T.",tidak
+IF306,Kecerdasan Buatan,2,B,Rabu,10:30,12:10,R.307,"Dr. Lilis Suryani, M.T.",tidak
+IF307,Keamanan Informasi,2,A,Selasa,10:30,12:10,R.308,"Dr. Hendra Gunawan, M.Kom.",tidak
+IF307,Keamanan Informasi,2,B,Kamis,15:30,17:10,R.308,"Dr. Hendra Gunawan, M.Kom.",tidak
