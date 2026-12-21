@@ -47,6 +47,36 @@ _BENAR = {"ya", "y", "true", "1", "wajib"}
 _SALAH = {"tidak", "t", "false", "0", "pilihan", "elektif"}
 
 
+_KUNCI_KATALOG = {"nama", "batas_sks", "mata_kuliah"}
+_KUNCI_MATA_KULIAH = {"kode", "nama", "sks", "wajib", "pilihan"}
+_KUNCI_PILIHAN = {"kelas", "dosen", "hari", "mulai", "selesai", "ruang",
+                  "pertemuan"}
+_KUNCI_PERTEMUAN = {"hari", "mulai", "selesai", "ruang"}
+
+
+def _tolak_kunci_asing(data, diizinkan, konteks):
+    """Kunci tak dikenal ditolak, bukan diabaikan diam-diam.
+
+    Salah ketik seperti "wajibb": false dulu terbaca wajib=true, sehingga
+    mata kuliah pilihan salah dianggap wajib dan dipaksa masuk solver.
+    """
+    asing = sorted(set(data) - diizinkan)
+    if asing:
+        raise ValueError(
+            "%s: kunci tidak dikenal %s (yang dikenal: %s)"
+            % (konteks, ", ".join(repr(k) for k in asing),
+               ", ".join(sorted(diizinkan))))
+
+
+def _objek_tanpa_duplikat(pasangan):
+    hasil = {}
+    for kunci, nilai in pasangan:
+        if kunci in hasil:
+            raise ValueError("kunci JSON %r muncul dua kali" % kunci)
+        hasil[kunci] = nilai
+    return hasil
+
+
 def _teks(nilai):
     return "" if nilai is None else str(nilai).strip()
 
@@ -100,9 +130,11 @@ def _batas_dari(nilai, konteks="katalog"):
     return batas
 
 
-def _pertemuan_dari(data, konteks):
+def _pertemuan_dari(data, konteks, ketat=False):
     if not isinstance(data, dict):
         raise ValueError("%s: pertemuan harus berupa objek" % konteks)
+    if ketat:
+        _tolak_kunci_asing(data, _KUNCI_PERTEMUAN, konteks)
     hari = indeks_hari(data.get("hari"))
     if hari is None:
         raise ValueError("%s: hari %r tidak dikenal (Senin..Minggu)"
@@ -128,13 +160,22 @@ def _pilihan_dari(data, konteks):
     if not kelas:
         raise ValueError("%s: nama kelas kosong" % konteks)
     konteks = "%s kelas %s" % (konteks, kelas)
+    _tolak_kunci_asing(data, _KUNCI_PILIHAN, konteks)
     mentah = data.get("pertemuan")
     if mentah is None:
         pertemuan = [_pertemuan_dari(data, konteks)]
     else:
+        ringkas = [k for k in ("hari", "mulai", "selesai", "ruang")
+                   if k in data]
+        if ringkas:
+            raise ValueError(
+                "%s: jangan campur daftar pertemuan dengan field ringkas "
+                "%s; pakai salah satu supaya tidak ada jadwal yang hilang "
+                "diam-diam" % (konteks, ", ".join(ringkas)))
         if not isinstance(mentah, list) or not mentah:
             raise ValueError("%s: pertemuan harus daftar tidak kosong" % konteks)
-        pertemuan = [_pertemuan_dari(p, "%s pertemuan ke-%d" % (konteks, i + 1))
+        pertemuan = [_pertemuan_dari(p, "%s pertemuan ke-%d" % (konteks, i + 1),
+                                     ketat=True)
                      for i, p in enumerate(mentah)]
     pertemuan.sort(key=lambda p: (p.hari, p.mulai))
     return Pilihan(kelas, _teks(data.get("dosen")), tuple(pertemuan))
@@ -168,13 +209,17 @@ def _validasi_rencana(rencana):
 
 def baca_json(teks):
     try:
-        data = json.loads(teks)
-    except json.JSONDecodeError as exc:
-        raise ValueError("JSON tidak valid: %s (baris %d)" % (exc.msg, exc.lineno))
+        data = json.loads(teks, object_pairs_hook=_objek_tanpa_duplikat)
+    except ValueError as exc:
+        if isinstance(exc, json.JSONDecodeError):
+            raise ValueError("JSON tidak valid: %s (baris %d)"
+                             % (exc.msg, exc.lineno))
+        raise
     if isinstance(data, list):
         data = {"mata_kuliah": data}
     if not isinstance(data, dict):
         raise ValueError("isi berkas harus objek JSON dengan kunci mata_kuliah")
+    _tolak_kunci_asing(data, _KUNCI_KATALOG, "katalog")
     mentah = data.get("mata_kuliah")
     if not isinstance(mentah, list):
         raise ValueError("kunci mata_kuliah harus berupa daftar")
@@ -184,6 +229,7 @@ def baca_json(teks):
         konteks = "mata_kuliah ke-%d" % (i + 1)
         if not isinstance(item, dict):
             raise ValueError("%s: harus berupa objek" % konteks)
+        _tolak_kunci_asing(item, _KUNCI_MATA_KULIAH, konteks)
         kode = _teks(item.get("kode"))
         nama = _teks(item.get("nama"))
         if not kode:
@@ -222,6 +268,10 @@ def baca_csv(teks, batas_sks=24):
     if pembaca.fieldnames is None:
         raise ValueError("CSV kosong: baris judul tidak ditemukan")
     judul = [(_teks(f).lower()) for f in pembaca.fieldnames]
+    duplikat = sorted({k for k in judul if k and judul.count(k) > 1})
+    if duplikat:
+        raise ValueError("judul kolom CSV muncul dua kali: %s"
+                         % ", ".join(duplikat))
     wajib_kolom = ["kode", "nama", "sks", "kelas", "hari", "mulai", "selesai"]
     hilang = [k for k in wajib_kolom if k not in judul]
     if hilang:
@@ -245,9 +295,15 @@ def baca_csv(teks, batas_sks=24):
             raise ValueError("%s: kode, nama, dan kelas tidak boleh kosong" % konteks)
         konteks = "%s (%s kelas %s)" % (konteks, kode, kelas)
         sks = _sks_dari(baris.get("sks"), konteks)
-        wajib = _wajib_dari(baris.get("wajib"), konteks)
+        entri_awal = katalog.get(kode.lower())
+        if not _teks(baris.get("wajib")) and entri_awal is not None:
+            # Kosong pada baris lanjutan berarti "sama dengan baris
+            # sebelumnya", bukan wajib=true.
+            wajib = entri_awal["wajib"]
+        else:
+            wajib = _wajib_dari(baris.get("wajib"), konteks)
         pertemuan = _pertemuan_dari(baris, konteks)
-        entri = katalog.get(kode.lower())
+        entri = entri_awal
         if entri is None:
             entri = katalog[kode.lower()] = {
                 "kode": kode, "nama": nama, "sks": sks, "wajib": wajib,

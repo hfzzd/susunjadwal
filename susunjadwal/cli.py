@@ -41,7 +41,7 @@ def main(argv=None):
         return 2
     try:
         rencana = baca_berkas(args.berkas, batas_sks=args.batas_sks)
-        if args.pilih:
+        if args.pilih is not None:
             hasil = cek_pilihan(rencana, parse_pilihan(rencana, args.pilih))
             if args.json:
                 print(json.dumps(hasil.ke_dict(), ensure_ascii=False, indent=2))

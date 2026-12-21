@@ -64,7 +64,12 @@ def bersih_teks(teks):
     """
     hasil = []
     for ch in str(teks):
-        if unicodedata.category(ch) == "Cc" or ch == "\x7f":
+        kategori = unicodedata.category(ch)
+        if kategori == "Cf":
+            # Karakter format/bidi (U+202E, U+2066, dst.) dibuang: bisa
+            # membalik tampilan teks di terminal/ekspor tanpa terlihat.
+            continue
+        if kategori in ("Cc", "Zl", "Zp") or ch == "\x7f":
             hasil.append(" ")
         else:
             hasil.append(ch)
