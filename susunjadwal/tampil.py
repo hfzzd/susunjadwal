@@ -1,12 +1,18 @@
-"""Tampilan teks: katalog, hasil cek, dan grid jadwal mingguan."""
-from .model import HARI, format_jam
+"""Tampilan teks: katalog, hasil cek, dan grid jadwal mingguan.
+
+Semua teks dari berkas katalog (nama mata kuliah/dosen/ruang/kode/kelas)
+dilewatkan ``bersih_teks`` sebelum ditampilkan, supaya karakter kontrol
+(ESC, baris baru, dst.) tidak mengacaukan atau memalsukan baris keluaran
+terminal. Keluaran JSON tidak lewat sini dan tetap terstruktur apa adanya.
+"""
+from .model import HARI, bersih_teks, format_jam
 
 
 def tampil_katalog(rencana, mustahil=()):
     baris = []
     judul = "Katalog mata kuliah"
     if rencana.nama:
-        judul += " — %s" % rencana.nama
+        judul += " — %s" % bersih_teks(rencana.nama)
     baris.append(judul)
     baris.append("Batas SKS: %d | total SKS katalog: %d (wajib %d)"
                  % (rencana.batas_sks, rencana.total_sks_semua,
@@ -17,18 +23,21 @@ def tampil_katalog(rencana, mustahil=()):
     baris.append("")
     for mk in rencana.mata_kuliah:
         baris.append("%s %s (%d SKS, %s)"
-                     % (mk.kode, mk.nama, mk.sks,
+                     % (bersih_teks(mk.kode), bersih_teks(mk.nama), mk.sks,
                         "wajib" if mk.wajib else "pilihan"))
         for p in mk.pilihan:
             jadwal = "; ".join(per.label() for per in p.pertemuan)
-            dosen = " — %s" % p.dosen if p.dosen else ""
-            baris.append("  kelas %-4s %s%s" % (p.kelas, jadwal, dosen))
+            dosen = " — %s" % bersih_teks(p.dosen) if p.dosen else ""
+            baris.append("  kelas %-4s %s%s"
+                         % (bersih_teks(p.kelas), jadwal, dosen))
     if mustahil:
         baris.append("")
         baris.append("Pasangan yang tidak bisa diambil bersamaan "
                      "(semua kombinasi kelasnya bentrok):")
         for a, b in mustahil:
-            baris.append("  %s %s  x  %s %s" % (a.kode, a.nama, b.kode, b.nama))
+            baris.append("  %s %s  x  %s %s"
+                         % (bersih_teks(a.kode), bersih_teks(a.nama),
+                            bersih_teks(b.kode), bersih_teks(b.nama)))
     return "\n".join(baris)
 
 
@@ -41,16 +50,18 @@ def tampil_grid(terpilih):
     baris = ["Jadwal mingguan:"]
     ada = False
     for hari in range(7):
-        isi = sorted(per_hari[hari])
+        isi = sorted(per_hari[hari],
+                     key=lambda x: (x[0], x[1], x[2].kode, x[3].kelas))
         if not isi:
             continue
         ada = True
         baris.append("  %s" % HARI[hari])
         for mulai, selesai, mk, p, per in isi:
-            ruang = " (%s)" % per.ruang if per.ruang else ""
+            ruang = " (%s)" % bersih_teks(per.ruang) if per.ruang else ""
             baris.append("    %s-%s  %s %s kelas %s%s"
                          % (format_jam(mulai), format_jam(selesai),
-                            mk.kode, mk.nama, p.kelas, ruang))
+                            bersih_teks(mk.kode), bersih_teks(mk.nama),
+                            bersih_teks(p.kelas), ruang))
     if not ada:
         baris.append("  (kosong)")
     return "\n".join(baris)
@@ -58,7 +69,8 @@ def tampil_grid(terpilih):
 
 def tampil_hasil_cek(hasil):
     baris = ["Pilihan diperiksa: %s"
-             % ", ".join("%s=%s" % (mk.kode, p.kelas)
+             % ", ".join("%s=%s" % (bersih_teks(mk.kode),
+                                    bersih_teks(p.kelas))
                          for mk, p in hasil.terpilih),
              "Total SKS: %d dari batas %d" % (hasil.total_sks, hasil.batas_sks)]
     if hasil.lewat_batas:
@@ -70,11 +82,22 @@ def tampil_hasil_cek(hasil):
             baris.append("  - %s" % b.label())
     if hasil.wajib_belum:
         baris.append("Mata kuliah wajib belum dipilih: %s"
-                     % ", ".join("%s %s" % (mk.kode, mk.nama)
+                     % ", ".join("%s %s" % (bersih_teks(mk.kode),
+                                            bersih_teks(mk.nama))
                                  for mk in hasil.wajib_belum))
-    baris.append("Hasil: %s" % ("AMAN, tidak ada bentrok dan SKS cukup."
-                                if hasil.aman else
-                                "BELUM AMAN, perbaiki yang di atas."))
+    if hasil.aman:
+        baris.append("Hasil: AMAN, tidak ada bentrok, SKS cukup, dan "
+                     "semua mata kuliah wajib terpilih.")
+    else:
+        alasan = []
+        if hasil.bentrok:
+            alasan.append("ada bentrok jadwal")
+        if hasil.lewat_batas:
+            alasan.append("total SKS melewati batas")
+        if hasil.wajib_belum:
+            alasan.append("mata kuliah wajib belum lengkap dipilih")
+        baris.append("Hasil: BELUM AMAN (%s), perbaiki yang di atas."
+                     % "; ".join(alasan))
     baris.append("")
     baris.append(tampil_grid(hasil.terpilih))
     return "\n".join(baris)

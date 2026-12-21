@@ -4,6 +4,7 @@ Satu *mata kuliah* punya satu atau lebih *pilihan kelas*. Satu pilihan kelas
 bisa punya beberapa *pertemuan* dalam seminggu (mis. teori Senin + praktikum
 Rabu) — pilihan dipilih utuh, tidak bisa diambil separuh.
 """
+import unicodedata
 from dataclasses import dataclass, field
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
@@ -53,6 +54,23 @@ def format_jam(menit):
     return "%02d:%02d" % (menit // 60, menit % 60)
 
 
+def bersih_teks(teks):
+    """Teks katalog yang aman ditampilkan di terminal sebagai teks biasa.
+
+    Karakter kontrol (ESC, baris baru, tab, DEL, dst.) diganti spasi supaya
+    nama mata kuliah/dosen/ruang dari berkas tidak bisa mengacaukan atau
+    memalsukan baris keluaran. Nama Bahasa Indonesia yang sah tidak berubah.
+    Keluaran JSON tidak memakai fungsi ini (tetap terstruktur apa adanya).
+    """
+    hasil = []
+    for ch in str(teks):
+        if unicodedata.category(ch) == "Cc" or ch == "\x7f":
+            hasil.append(" ")
+        else:
+            hasil.append(ch)
+    return " ".join("".join(hasil).split()) if hasil else ""
+
+
 @dataclass(frozen=True)
 class Pertemuan:
     hari: int          # 0=Senin .. 6=Minggu
@@ -78,7 +96,7 @@ class Pertemuan:
         teks = "%s %s-%s" % (self.nama_hari, format_jam(self.mulai),
                              format_jam(self.selesai))
         if self.ruang:
-            teks += " (%s)" % self.ruang
+            teks += " (%s)" % bersih_teks(self.ruang)
         return teks
 
     def ke_dict(self):
@@ -111,7 +129,7 @@ class Pilihan:
         return hasil
 
     def label(self):
-        return "kelas %s" % self.kelas
+        return "kelas %s" % bersih_teks(self.kelas)
 
     def ke_dict(self):
         return {"kelas": self.kelas, "dosen": self.dosen,
@@ -174,8 +192,9 @@ class Bentrok:
 
     def label(self):
         return ("%s %s (kelas %s) bentrok dengan %s %s (kelas %s): %s vs %s"
-                % (self.kode_a, self.nama_a, self.kelas_a,
-                   self.kode_b, self.nama_b, self.kelas_b,
+                % (bersih_teks(self.kode_a), bersih_teks(self.nama_a),
+                   bersih_teks(self.kelas_a), bersih_teks(self.kode_b),
+                   bersih_teks(self.nama_b), bersih_teks(self.kelas_b),
                    self.pertemuan_a.label(), self.pertemuan_b.label()))
 
     def ke_dict(self):

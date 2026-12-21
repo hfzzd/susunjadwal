@@ -54,7 +54,10 @@ class HasilCek:
 
     @property
     def aman(self):
-        return not self.bentrok and not self.lewat_batas
+        # Aman hanya bila tidak bentrok, SKS cukup, DAN semua mata kuliah
+        # wajib sudah dipilih — pilihan belum lengkap belum boleh aman.
+        return (not self.bentrok and not self.lewat_batas
+                and not self.wajib_belum)
 
     def ke_dict(self):
         return {
@@ -103,22 +106,3 @@ def pasangan_mustahil(rencana):
                 hasil.append((a, b))
     return hasil
 
-
-def tanpa_pasangan(rencana):
-    """Mata kuliah wajib yang bentrok dengan semua kelas mata kuliah wajib lain
-    tertentu sudah tercakup pasangan_mustahil; fungsi ini mencari mata kuliah
-    yang setiap kelasnya bentrok dengan minimal satu kelas dari mata kuliah
-    lain yang sama — alias tidak punya kelas yang 'bersih' terhadap katalog.
-    """
-    hasil = []
-    for mk in rencana.mata_kuliah:
-        bersih = False
-        for p in mk.pilihan:
-            if all(not p.bentrok_dengan(pb)
-                   for lain in rencana.mata_kuliah if lain is not mk
-                   for pb in lain.pilihan):
-                bersih = True
-                break
-        if not bersih:
-            hasil.append(mk)
-    return hasil

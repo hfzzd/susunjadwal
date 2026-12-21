@@ -1,7 +1,7 @@
 """Antarmuka baris perintah SusunJadwal.
 
-Kode keluar: 0 aman/sukses, 1 ada bentrok atau SKS lewat batas,
-2 berkas/pilihan tidak valid.
+Kode keluar: 0 aman/sukses, 1 belum aman (bentrok, SKS lewat batas,
+atau mata kuliah wajib belum lengkap dipilih), 2 berkas/pilihan tidak valid.
 """
 import argparse
 import json
@@ -9,6 +9,7 @@ import sys
 
 from . import __version__
 from .analisis import cek_pilihan, pasangan_mustahil, parse_pilihan
+from .model import bersih_teks
 from .parser import baca_berkas
 from .tampil import tampil_hasil_cek, tampil_katalog
 
@@ -61,7 +62,7 @@ def main(argv=None):
             print(tampil_katalog(rencana, mustahil))
         return 0
     except ValueError as exc:
-        print("Galat: %s" % exc, file=sys.stderr)
+        print("Galat: %s" % bersih_teks(exc), file=sys.stderr)
         return 2
 
 

@@ -29,7 +29,9 @@ digabung jadi satu pilihan)::
     kode,nama,sks,kelas,hari,mulai,selesai,ruang,dosen,wajib
     IF301,Basis Data,3,A,Senin,08:00,10:30,R.301,Dr. ...,ya
 
-Kolom ``ruang``, ``dosen``, dan ``wajib`` boleh dikosongkan/dihilangkan.
+Pemisah boleh koma atau titik-koma (bawaan Excel Indonesia; dideteksi
+dari baris judul). Kolom ``ruang``, ``dosen``, dan ``wajib`` boleh
+dikosongkan/dihilangkan.
 Batas SKS pada CSV diisi lewat flag CLI ``--batas-sks``.
 
 Semua kesalahan format dilaporkan sebagai ValueError berbahasa Indonesia
@@ -63,15 +65,39 @@ def _wajib_dari(nilai, konteks):
                      % (konteks, nilai))
 
 
-def _sks_dari(nilai, konteks):
+def _bilangan_bulat(nilai, konteks, nama):
+    """Angka bulat persis: bool dan float non-bulat (2.9) ditolak, tidak
+    dipotong diam-diam. Float bulat seperti 3.0 diterima sebagai 3; teks
+    harus bilangan bulat murni (\"3\"), bukan \"3.0\"/\"2,9\"."""
+    if isinstance(nilai, bool):
+        raise ValueError("%s: %s %r bukan angka bulat" % (konteks, nama, nilai))
+    if isinstance(nilai, float):
+        if nilai.is_integer():
+            return int(nilai)
+        raise ValueError("%s: %s %r bukan angka bulat" % (konteks, nama, nilai))
+    if isinstance(nilai, int):
+        return nilai
+    teks = _teks(nilai)
     try:
-        sks = int(nilai)
-    except (TypeError, ValueError):
-        raise ValueError("%s: sks %r bukan angka bulat" % (konteks, nilai))
-    if isinstance(nilai, bool) or not 1 <= sks <= 10:
+        return int(teks)
+    except ValueError:
+        raise ValueError("%s: %s %r bukan angka bulat" % (konteks, nama, nilai))
+
+
+def _sks_dari(nilai, konteks):
+    sks = _bilangan_bulat(nilai, konteks, "sks")
+    if not 1 <= sks <= 10:
         raise ValueError("%s: sks harus antara 1 dan 10, dapat %r"
                          % (konteks, nilai))
     return sks
+
+
+def _batas_dari(nilai, konteks="katalog"):
+    batas = _bilangan_bulat(nilai, konteks, "batas_sks")
+    if not 1 <= batas <= 60:
+        raise ValueError("%s: batas_sks harus antara 1 dan 60, dapat %r"
+                         % (konteks, nilai))
+    return batas
 
 
 def _pertemuan_dari(data, konteks):
@@ -117,9 +143,7 @@ def _pilihan_dari(data, konteks):
 def _validasi_rencana(rencana):
     if not rencana.mata_kuliah:
         raise ValueError("katalog kosong: tidak ada mata kuliah")
-    if not 1 <= rencana.batas_sks <= 60:
-        raise ValueError("batas_sks harus antara 1 dan 60, dapat %r"
-                         % rencana.batas_sks)
+    _batas_dari(rencana.batas_sks)
     kode_terlihat = {}
     for mk in rencana.mata_kuliah:
         kunci = mk.kode.lower()
@@ -154,11 +178,7 @@ def baca_json(teks):
     mentah = data.get("mata_kuliah")
     if not isinstance(mentah, list):
         raise ValueError("kunci mata_kuliah harus berupa daftar")
-    batas = data.get("batas_sks", 24)
-    try:
-        batas = int(batas)
-    except (TypeError, ValueError):
-        raise ValueError("batas_sks %r bukan angka bulat" % (batas,))
+    batas = _batas_dari(data.get("batas_sks", 24))
     daftar = []
     for i, item in enumerate(mentah):
         konteks = "mata_kuliah ke-%d" % (i + 1)
@@ -181,8 +201,24 @@ def baca_json(teks):
     return _validasi_rencana(Rencana(tuple(daftar), batas, _teks(data.get("nama"))))
 
 
+def _pemisah_csv(teks):
+    """Deteksi pemisah dari baris judul: koma atau titik-koma.
+
+    Excel berbahasa Indonesia menyimpan CSV dengan titik-koma karena koma
+    dipakai sebagai pemisah desimal. Titik-koma dipilih hanya bila di baris
+    judul jumlahnya melebihi koma, jadi CSV koma (termasuk kolom berkoma
+    dalam tanda kutip di baris data) tidak berubah perilaku.
+    """
+    for baris in teks.splitlines():
+        if baris.strip():
+            return ";" if baris.count(";") > baris.count(",") else ","
+    return ","
+
+
 def baca_csv(teks, batas_sks=24):
-    pembaca = csv.DictReader(io.StringIO(teks))
+    batas_sks = _batas_dari(batas_sks)
+    teks = teks.lstrip("\ufeff")
+    pembaca = csv.DictReader(io.StringIO(teks), delimiter=_pemisah_csv(teks))
     if pembaca.fieldnames is None:
         raise ValueError("CSV kosong: baris judul tidak ditemukan")
     judul = [(_teks(f).lower()) for f in pembaca.fieldnames]
@@ -195,6 +231,11 @@ def baca_csv(teks, batas_sks=24):
     urutan = []
     katalog = {}
     for nomor, baris in enumerate(pembaca, start=2):
+        berlebih = baris.get(None)
+        if berlebih and any(_teks(v) for v in berlebih):
+            raise ValueError(
+                "baris %d: field berlebih %r melebihi jumlah kolom judul"
+                % (nomor, berlebih))
         baris = {_teks(k).lower(): _teks(v) for k, v in baris.items() if k}
         if not any(baris.values()):
             continue
@@ -260,6 +301,7 @@ def baca_berkas(path, batas_sks=None):
     else:
         return baca_csv(teks, 24 if batas_sks is None else batas_sks)
     if batas_sks is not None:
-        rencana = Rencana(rencana.mata_kuliah, batas_sks, rencana.nama)
+        rencana = Rencana(rencana.mata_kuliah, _batas_dari(batas_sks),
+                          rencana.nama)
         _validasi_rencana(rencana)
     return rencana
