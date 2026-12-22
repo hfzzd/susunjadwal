@@ -114,20 +114,25 @@ def tampil_hasil_cari(hasil):
             baris.append("  - %s" % bersih_teks(alasan))
         return "\n".join(baris)
     baris.append("Ditemukan %d solusi bebas bentrok (peringkat terbaik "
-                 "dulu: SKS pilihan terbanyak, lalu hari kuliah "
-                 "paling sedikit):" % len(hasil.solusi))
+                 "dulu: SKS pilihan terbanyak, lalu skor preferensi "
+                 "tertinggi, lalu hari kuliah paling sedikit):"
+                 % len(hasil.solusi))
     if hasil.terpotong:
         baris.append("Catatan: pencarian dihentikan sebelum tuntas "
                      "(katalog besar), jadi mungkin masih ada solusi "
                      "lain yang belum ditemukan.")
     for i, sol in enumerate(hasil.solusi, start=1):
         baris.append("")
-        baris.append("Solusi %d — %d SKS dari batas %d, %d hari kuliah: %s"
-                     % (i, sol.total_sks, hasil.batas_sks,
+        baris.append("Solusi %d — %d SKS dari batas %d, skor %d/100, "
+                     "%d hari kuliah: %s"
+                     % (i, sol.total_sks, hasil.batas_sks, sol.skor,
                         sol.hari_terpakai,
                         ", ".join("%s=%s" % (bersih_teks(mk.kode),
                                              bersih_teks(p.kelas))
                                   for mk, p in sol.terpilih)))
+        for r in sol.rincian_penalti:
+            baris.append("  penalti -%d: %s"
+                         % (r["penalti"], bersih_teks(r["keterangan"])))
         for mk, alasan in sol.tidak_diambil:
             baris.append("  tidak diambil: %s %s (%d SKS) — %s"
                          % (bersih_teks(mk.kode), bersih_teks(mk.nama),
