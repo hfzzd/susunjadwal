@@ -249,6 +249,7 @@ class TestRegresiAuditPagi22Des(unittest.TestCase):
                 kelas_map = {m.kode: p.kelas for m, p in ter}
                 kunci = (-sum(m.sks for m, _ in ter if not m.wajib),
                          -sum(1 for m, _ in ter if not m.wajib),
+                         -100,  # tanpa preferensi skor selalu 100
                          len({per.hari for _, p in ter
                               for per in p.pertemuan}),
                          tuple(kelas_map.get(k, "~") for k in urutan))

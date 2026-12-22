@@ -17,10 +17,13 @@ Aturan mainnya:
   untuk semua pertemuan, termasuk kelas multi-pertemuan teori+praktikum.
 
 Peringkat solusi (deterministik): SKS pilihan terambil terbanyak, lalu
-jumlah mata kuliah pilihan terambil terbanyak, lalu hari kuliah terpakai
+jumlah mata kuliah pilihan terambil terbanyak, lalu skor preferensi
+tertinggi (preferensi lunak, lihat preferensi.py — tidak pernah
+mengalahkan wajib/batas SKS/larangan), lalu hari kuliah terpakai
 paling sedikit, lalu urutan kelas menurut katalog. Jumlah solusi yang
 dikembalikan dibatasi (``maks``) dan pencarian memakai branch-and-bound
-leksikografis (kunci optimistis: SKS pilihan + jumlah pilihan + hari
+leksikografis (kunci optimistis: SKS pilihan + jumlah pilihan + skor
+preferensi maksimum yang masih bisa dicapai + hari
 terpakai + nama kelas) supaya katalog besar yang semua kelasnya saling
 cocok tidak meledak kombinatorial; bila batas node tercapai, hasil
 ditandai ``terpotong`` dengan jujur. Katalog dibatasi
@@ -31,6 +34,7 @@ from dataclasses import dataclass, field
 
 from .model import (HARI, MAKS_MATA_KULIAH, Pertemuan, bersih_teks,
                     format_jam, indeks_hari, parse_jam)
+from .preferensi import Preferensi, nilai_solusi, penalti_pilihan
 
 _BATAS_NODE_BAWAAN = 200_000
 
@@ -84,7 +88,10 @@ def parse_larangan(teks):
         if hari is None:
             raise ValueError("larangan waktu %r: hari %r tidak dikenal "
                              "(Senin..Minggu)" % (potong, cocok.group(1)))
-        if mulai is None or selesai is None or selesai <= mulai:
+        if mulai is None or selesai is None:
+            raise ValueError("larangan waktu %r: jam tidak valid "
+                             "(jam 0-24, menit 0-59)" % potong)
+        if selesai <= mulai:
             raise ValueError("larangan waktu %r: jam selesai harus "
                              "setelah jam mulai" % potong)
         hasil.append(Larangan(hari, mulai, selesai))
@@ -95,6 +102,8 @@ def parse_larangan(teks):
 class Solusi:
     terpilih: list = field(default_factory=list)      # [(MataKuliah, Pilihan)]
     tidak_diambil: list = field(default_factory=list)  # [(MataKuliah, alasan)]
+    skor: int = 100
+    rincian_penalti: list = field(default_factory=list)
 
     @property
     def total_sks(self):
@@ -115,7 +124,7 @@ class Solusi:
 
     def kunci_peringkat(self, urutan_katalog):
         kelas = {mk.kode: p.kelas for mk, p in self.terpilih}
-        return (-self.sks_pilihan, -self.jumlah_pilihan,
+        return (-self.sks_pilihan, -self.jumlah_pilihan, -self.skor,
                 self.hari_terpakai,
                 tuple(kelas.get(kode, "~") for kode in urutan_katalog))
 
@@ -125,6 +134,8 @@ class Solusi:
             "batas_sks": batas_sks,
             "sks_pilihan_terambil": self.sks_pilihan,
             "hari_terpakai": self.hari_terpakai,
+            "skor": self.skor,
+            "rincian_penalti": list(self.rincian_penalti),
             "terpilih": [{"kode": mk.kode, "nama": mk.nama, "sks": mk.sks,
                           "wajib": mk.wajib, **p.ke_dict()}
                          for mk, p in self.terpilih],
@@ -141,6 +152,7 @@ class HasilCari:
     terpotong: bool = False
     batas_sks: int = 24
     larangan: list = field(default_factory=list)
+    preferensi: object = None
 
     @property
     def ada(self):
@@ -151,6 +163,8 @@ class HasilCari:
             "ada_solusi": self.ada,
             "batas_sks": self.batas_sks,
             "larangan": [l.ke_dict() for l in self.larangan],
+            "preferensi": (self.preferensi.ke_dict()
+                           if self.preferensi is not None else None),
             "terpotong": self.terpotong,
             "solusi": [s.ke_dict(self.batas_sks) for s in self.solusi],
             "alasan_gagal": list(self.alasan_gagal),
@@ -180,12 +194,15 @@ def _alasan_tidak_diambil(mk, terpilih, batas_sks, larangan):
     return "semua kelasnya bentrok dengan %s" % ", ".join(penabrak)
 
 
-def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
+def cari_solusi(rencana, maks=5, larangan=(), preferensi=None,
+                batas_node=_BATAS_NODE_BAWAAN):
     """Cari sampai ``maks`` solusi terbaik menurut peringkat di docstring."""
     if isinstance(maks, bool) or not isinstance(maks, int) or not 1 <= maks <= 50:
         raise ValueError("maks harus bilangan bulat antara 1 dan 50, "
                          "dapat %r" % (maks,))
     larangan = list(larangan or ())
+    if preferensi is None:
+        preferensi = Preferensi()
     batas = rencana.batas_sks
     daftar = list(rencana.mata_kuliah)
     if len(daftar) > MAKS_MATA_KULIAH:
@@ -223,7 +240,7 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
                     % (bersih_teks(a.kode), bersih_teks(a.nama),
                        bersih_teks(b.kode), bersih_teks(b.nama)))
     if alasan:
-        return HasilCari([], alasan, False, batas, larangan)
+        return HasilCari([], alasan, False, batas, larangan, preferensi)
 
     urutan_katalog = [mk.kode for mk in daftar]
     solusi = []          # [(kunci_peringkat, Solusi)] terurut menaik
@@ -251,7 +268,8 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
         tidak = [(mk, _alasan_tidak_diambil(mk, terpilih, batas, larangan))
                  for mk in daftar
                  if not mk.wajib and penempatan.get(mk.kode) is None]
-        sol = Solusi(terpilih, tidak)
+        skor, rincian = nilai_solusi(terpilih, preferensi)
+        sol = Solusi(terpilih, tidak, skor, rincian)
         solusi.append((sol.kunci_peringkat(urutan_katalog), sol))
         solusi.sort(key=lambda x: x[0])
         del solusi[maks:]
@@ -277,6 +295,14 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
         layak_pilihan = []
         kelas_optimistis = {}
         wajib_buka_hari_baru = False
+        # Penalti minimum yang tak terhindarkan: penalti per-pertemuan
+        # yang sudah terpasang + untuk tiap wajib tersisa penalti
+        # terkecil di antara kelasnya yang masih cocok (pilihan boleh
+        # tidak diambil -> 0). Penalti jeda/hari-kosong diabaikan
+        # (optimistis 0: jeda bisa menyusut, target kosong bisa
+        # terpenuhi), jadi skor optimistis >= skor penyelesaian mana pun.
+        penalti_min = sum(penalti_pilihan(q, preferensi)
+                          for q in terpasang)
         for mk in belum:
             cocok = [p for p in domain[mk.kode]
                      if not any(p.bentrok_dengan(q) for q in terpasang)]
@@ -284,6 +310,8 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
                 if not cocok:
                     return None
                 kelas_optimistis[mk.kode] = min(p.kelas for p in cocok)
+                penalti_min += min(penalti_pilihan(p, preferensi)
+                                   for p in cocok)
                 if all({per.hari for per in p.pertemuan} - hari_ini
                        for p in cocok):
                     wajib_buka_hari_baru = True
@@ -307,7 +335,9 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
             else "~" if kode in penempatan
             else kelas_optimistis[kode]
             for kode in urutan_katalog)
-        return (-sks_maks, -jumlah_maks, hari_bawah, tuple_kelas)
+        skor_maks = max(0, 100 - penalti_min)
+        return (-sks_maks, -jumlah_maks, -skor_maks, hari_bawah,
+                tuple_kelas)
 
     def cari(total_sks, sks_pilihan_terambil, jumlah_pilihan_terambil):
         if terpotong[0]:
@@ -350,6 +380,8 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
         hari_ini = {per.hari for q in penempatan.values() if q is not None
                     for per in q.pertemuan}
         opsi.sort(key=lambda p: (p is None,
+                                 penalti_pilihan(p, preferensi)
+                                 if p is not None else 0,
                                  len({per.hari for per in p.pertemuan}
                                      - hari_ini) if p is not None else 0,
                                  p.kelas if p is not None else ""))
@@ -381,4 +413,5 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
                    " dan larangan waktu %s"
                    % ", ".join(l.label() for l in larangan)
                    if larangan else "")]
-    return HasilCari(hasil, alasan, terpotong[0], batas, larangan)
+    return HasilCari(hasil, alasan, terpotong[0], batas, larangan,
+                     preferensi)
