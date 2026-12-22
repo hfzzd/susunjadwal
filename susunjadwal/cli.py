@@ -1,7 +1,8 @@
 """Antarmuka baris perintah SusunJadwal.
 
-Kode keluar: 0 aman/sukses, 1 belum aman (bentrok, SKS lewat batas,
-atau mata kuliah wajib belum lengkap dipilih), 2 berkas/pilihan tidak valid.
+Kode keluar: 0 aman/sukses (untuk ``cari``: ada solusi), 1 belum aman
+(bentrok, SKS lewat batas, mata kuliah wajib belum lengkap dipilih,
+atau ``cari`` tidak menemukan solusi), 2 berkas/pilihan tidak valid.
 """
 import argparse
 import json
@@ -11,7 +12,8 @@ from . import __version__
 from .analisis import cek_pilihan, pasangan_mustahil, parse_pilihan
 from .model import bersih_teks
 from .parser import baca_berkas
-from .tampil import tampil_hasil_cek, tampil_katalog
+from .solver import cari_solusi, parse_larangan
+from .tampil import tampil_hasil_cari, tampil_hasil_cek, tampil_katalog
 
 
 def _parser():
@@ -31,16 +33,38 @@ def _parser():
     cek.add_argument("--batas-sks", type=int, default=None,
                      help="timpa batas SKS dari berkas")
     cek.add_argument("--json", action="store_true", help="keluaran JSON")
+
+    cari = sub.add_parser(
+        "cari", help="cari kombinasi kelas bebas bentrok secara otomatis")
+    cari.add_argument("berkas", help="berkas katalog .json atau .csv")
+    cari.add_argument("--maks", type=int, default=5,
+                      help="jumlah solusi terbanyak yang ditampilkan "
+                           "(1-50, bawaan 5)")
+    cari.add_argument("--larang", metavar='"Hari JJ:MM-JJ:MM,..."',
+                      help='waktu yang tidak boleh dipakai kuliah, mis. '
+                           '"Jumat 11:00-13:00"')
+    cari.add_argument("--batas-sks", type=int, default=None,
+                      help="timpa batas SKS dari berkas")
+    cari.add_argument("--json", action="store_true", help="keluaran JSON")
     return p
 
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    if args.perintah != "cek":
+    if args.perintah not in ("cek", "cari"):
         _parser().print_help()
         return 2
     try:
         rencana = baca_berkas(args.berkas, batas_sks=args.batas_sks)
+        if args.perintah == "cari":
+            hasil = cari_solusi(rencana, maks=args.maks,
+                                larangan=parse_larangan(args.larang))
+            if args.json:
+                print(json.dumps(hasil.ke_dict(), ensure_ascii=False,
+                                 indent=2))
+            else:
+                print(tampil_hasil_cari(hasil))
+            return 0 if hasil.ada else 1
         if args.pilih is not None:
             hasil = cek_pilihan(rencana, parse_pilihan(rencana, args.pilih))
             if args.json:

@@ -101,3 +101,36 @@ def tampil_hasil_cek(hasil):
     baris.append("")
     baris.append(tampil_grid(hasil.terpilih))
     return "\n".join(baris)
+
+
+def tampil_hasil_cari(hasil):
+    baris = []
+    if hasil.larangan:
+        baris.append("Larangan waktu: %s"
+                     % ", ".join(l.label() for l in hasil.larangan))
+    if not hasil.ada:
+        baris.append("Tidak ada solusi bebas bentrok.")
+        for alasan in hasil.alasan_gagal:
+            baris.append("  - %s" % bersih_teks(alasan))
+        return "\n".join(baris)
+    baris.append("Ditemukan %d solusi bebas bentrok (peringkat terbaik "
+                 "dulu: SKS pilihan terbanyak, lalu hari kuliah "
+                 "paling sedikit):" % len(hasil.solusi))
+    if hasil.terpotong:
+        baris.append("Catatan: pencarian dihentikan sebelum tuntas "
+                     "(katalog besar), jadi mungkin masih ada solusi "
+                     "lain yang belum ditemukan.")
+    for i, sol in enumerate(hasil.solusi, start=1):
+        baris.append("")
+        baris.append("Solusi %d — %d SKS dari batas %d, %d hari kuliah: %s"
+                     % (i, sol.total_sks, hasil.batas_sks,
+                        sol.hari_terpakai,
+                        ", ".join("%s=%s" % (bersih_teks(mk.kode),
+                                             bersih_teks(p.kelas))
+                                  for mk, p in sol.terpilih)))
+        for mk, alasan in sol.tidak_diambil:
+            baris.append("  tidak diambil: %s %s (%d SKS) — %s"
+                         % (bersih_teks(mk.kode), bersih_teks(mk.nama),
+                            mk.sks, bersih_teks(alasan)))
+        baris.append(tampil_grid(sol.terpilih))
+    return "\n".join(baris)
