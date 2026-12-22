@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 
+# Batas jumlah mata kuliah dalam satu katalog. Satu semester nyata jauh di
+# bawah ini; katalog raksasa (mis. seluruh kurikulum) ditolak dengan pesan
+# jelas alih-alih membuat solver kehabisan tumpukan rekursi.
+MAKS_MATA_KULIAH = 100
+
 _SINGKATAN_HARI = {
     "sen": 0, "senin": 0,
     "sel": 1, "selasa": 1,

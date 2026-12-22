@@ -20,13 +20,17 @@ Peringkat solusi (deterministik): SKS pilihan terambil terbanyak, lalu
 jumlah mata kuliah pilihan terambil terbanyak, lalu hari kuliah terpakai
 paling sedikit, lalu urutan kelas menurut katalog. Jumlah solusi yang
 dikembalikan dibatasi (``maks``) dan pencarian memakai branch-and-bound
-supaya katalog besar tidak meledak kombinatorial; bila batas node
-tercapai, hasil ditandai ``terpotong`` dengan jujur.
+leksikografis (kunci optimistis: SKS pilihan + jumlah pilihan + hari
+terpakai + nama kelas) supaya katalog besar yang semua kelasnya saling
+cocok tidak meledak kombinatorial; bila batas node tercapai, hasil
+ditandai ``terpotong`` dengan jujur. Katalog dibatasi
+``MAKS_MATA_KULIAH`` mata kuliah.
 """
 import re
 from dataclasses import dataclass, field
 
-from .model import HARI, Pertemuan, bersih_teks, format_jam, indeks_hari, parse_jam
+from .model import (HARI, MAKS_MATA_KULIAH, Pertemuan, bersih_teks,
+                    format_jam, indeks_hari, parse_jam)
 
 _BATAS_NODE_BAWAAN = 200_000
 
@@ -171,8 +175,8 @@ def _alasan_tidak_diambil(mk, terpilih, batas_sks, larangan):
                 "(%d + %d > %d)" % (total, mk.sks, batas_sks))
     if bebas:
         return "tidak terambil pada kombinasi peringkat ini"
-    penabrak = sorted({m.kode for p in domain for m, q in terpilih
-                       if p.bentrok_dengan(q)})
+    penabrak = sorted({bersih_teks(m.kode) for p in domain
+                       for m, q in terpilih if p.bentrok_dengan(q)})
     return "semua kelasnya bentrok dengan %s" % ", ".join(penabrak)
 
 
@@ -184,6 +188,11 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
     larangan = list(larangan or ())
     batas = rencana.batas_sks
     daftar = list(rencana.mata_kuliah)
+    if len(daftar) > MAKS_MATA_KULIAH:
+        raise ValueError(
+            "katalog berisi %d mata kuliah, melebihi batas %d — "
+            "satu katalog untuk satu semester; pecah katalognya"
+            % (len(daftar), MAKS_MATA_KULIAH))
     domain = {mk.kode: _domain(mk, larangan) for mk in daftar}
     wajib = [mk for mk in daftar if mk.wajib]
 
@@ -247,7 +256,60 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
         solusi.sort(key=lambda x: x[0])
         del solusi[maks:]
 
-    def cari(total_sks, sks_pilihan_terambil):
+    def kunci_optimistis(belum, total_sks, sks_pilihan, jumlah_pilihan):
+        """Batas bawah kunci peringkat untuk semua penyelesaian cabang ini.
+
+        Tiap komponen dihitung seoptimistis mungkin secara terpisah —
+        SKS pilihan terbanyak yang masih muat, jumlah pilihan terbanyak,
+        hari terpakai paling sedikit (hari yang sudah terpakai, ditambah
+        satu bila ada wajib tersisa yang semua kelasnya membuka hari
+        baru), dan nama kelas terkecil yang masih mungkin per mata
+        kuliah — jadi kunci penyelesaian mana pun >= kunci ini secara
+        leksikografis. Mengembalikan None bila cabang ini sudah mustahil
+        (wajib tersisa tidak punya kelas yang cocok / tidak muat).
+        """
+        terpasang = [q for q in penempatan.values() if q is not None]
+        hari_ini = {per.hari for q in terpasang for per in q.pertemuan}
+        kapasitas = batas - total_sks - sum(mk.sks for mk in belum
+                                            if mk.wajib)
+        if kapasitas < 0:
+            return None
+        layak_pilihan = []
+        kelas_optimistis = {}
+        wajib_buka_hari_baru = False
+        for mk in belum:
+            cocok = [p for p in domain[mk.kode]
+                     if not any(p.bentrok_dengan(q) for q in terpasang)]
+            if mk.wajib:
+                if not cocok:
+                    return None
+                kelas_optimistis[mk.kode] = min(p.kelas for p in cocok)
+                if all({per.hari for per in p.pertemuan} - hari_ini
+                       for p in cocok):
+                    wajib_buka_hari_baru = True
+            elif cocok and mk.sks <= kapasitas:
+                layak_pilihan.append(mk)
+                kelas_optimistis[mk.kode] = min(
+                    min(p.kelas for p in cocok), "~")
+            else:
+                kelas_optimistis[mk.kode] = "~"
+        sks_maks = sks_pilihan + min(
+            kapasitas, sum(mk.sks for mk in layak_pilihan))
+        jumlah_maks = jumlah_pilihan
+        sisa = kapasitas
+        for sks in sorted(mk.sks for mk in layak_pilihan):
+            if sks <= sisa:
+                sisa -= sks
+                jumlah_maks += 1
+        hari_bawah = len(hari_ini) + (1 if wajib_buka_hari_baru else 0)
+        tuple_kelas = tuple(
+            penempatan[kode].kelas if penempatan.get(kode) is not None
+            else "~" if kode in penempatan
+            else kelas_optimistis[kode]
+            for kode in urutan_katalog)
+        return (-sks_maks, -jumlah_maks, hari_bawah, tuple_kelas)
+
+    def cari(total_sks, sks_pilihan_terambil, jumlah_pilihan_terambil):
         if terpotong[0]:
             return
         node[0] += 1
@@ -258,12 +320,16 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
         if not belum:
             catat_solusi()
             return
-        # Branch-and-bound: bila daftar solusi sudah penuh dan SKS pilihan
-        # terbaik yang masih mungkin dicapai cabang ini kalah dari solusi
+        # Branch-and-bound leksikografis: bila daftar solusi sudah penuh
+        # dan kunci optimistis cabang ini tidak bisa mengalahkan solusi
         # terburuk yang tersimpan, cabang ini tidak perlu diteruskan.
+        # (Bound SKS saja tidak cukup: katalog yang semua kelasnya saling
+        # cocok punya banyak kombinasi tukar-kelas ber-SKS sama.)
         if len(solusi) >= maks:
-            sisa_pilihan = sum(mk.sks for mk in belum if not mk.wajib)
-            if sks_pilihan_terambil + sisa_pilihan < -solusi[-1][0][0]:
+            optimistis = kunci_optimistis(belum, total_sks,
+                                          sks_pilihan_terambil,
+                                          jumlah_pilihan_terambil)
+            if optimistis is None or optimistis >= solusi[-1][0]:
                 return
         # Forward checking SKS: wajib yang tersisa harus tetap muat.
         if total_sks + sum(mk.sks for mk in belum if mk.wajib) > batas:
@@ -278,17 +344,27 @@ def cari_solusi(rencana, maks=5, larangan=(), batas_node=_BATAS_NODE_BAWAAN):
             kandidat.append((len(opsi), 0 if mk.wajib else 1, idx, mk, opsi))
         kandidat.sort(key=lambda x: (x[0], x[1], x[2]))
         _, _, _, mk, opsi = kandidat[0]
+        # Coba kelas yang membuka hari baru paling sedikit dulu (lalu nama
+        # kelas) supaya solusi peringkat atas ditemukan lebih awal dan
+        # bound di atas memangkas lebih banyak; "tidak diambil" terakhir.
+        hari_ini = {per.hari for q in penempatan.values() if q is not None
+                    for per in q.pertemuan}
+        opsi.sort(key=lambda p: (p is None,
+                                 len({per.hari for per in p.pertemuan}
+                                     - hari_ini) if p is not None else 0,
+                                 p.kelas if p is not None else ""))
         for pilihan in opsi:
             penempatan[mk.kode] = pilihan
             tambah = mk.sks if pilihan is not None else 0
+            diambil_pilihan = pilihan is not None and not mk.wajib
             cari(total_sks + tambah,
-                 sks_pilihan_terambil
-                 + (tambah if pilihan is not None and not mk.wajib else 0))
+                 sks_pilihan_terambil + (tambah if diambil_pilihan else 0),
+                 jumlah_pilihan_terambil + (1 if diambil_pilihan else 0))
             del penempatan[mk.kode]
             if terpotong[0]:
                 return
 
-    cari(0, 0)
+    cari(0, 0, 0)
     hasil = [sol for _, sol in solusi]
     if not hasil:
         if terpotong[0]:

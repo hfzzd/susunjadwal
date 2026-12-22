@@ -41,7 +41,8 @@ import csv
 import io
 import json
 
-from .model import MataKuliah, Pertemuan, Pilihan, Rencana, indeks_hari, parse_jam
+from .model import (MAKS_MATA_KULIAH, MataKuliah, Pertemuan, Pilihan,
+                    Rencana, indeks_hari, parse_jam)
 
 _BENAR = {"ya", "y", "true", "1", "wajib"}
 _SALAH = {"tidak", "t", "false", "0", "pilihan", "elektif"}
@@ -184,6 +185,11 @@ def _pilihan_dari(data, konteks):
 def _validasi_rencana(rencana):
     if not rencana.mata_kuliah:
         raise ValueError("katalog kosong: tidak ada mata kuliah")
+    if len(rencana.mata_kuliah) > MAKS_MATA_KULIAH:
+        raise ValueError(
+            "katalog berisi %d mata kuliah, melebihi batas %d — "
+            "satu katalog untuk satu semester; pecah katalognya"
+            % (len(rencana.mata_kuliah), MAKS_MATA_KULIAH))
     _batas_dari(rencana.batas_sks)
     kode_terlihat = {}
     for mk in rencana.mata_kuliah:
@@ -210,6 +216,8 @@ def _validasi_rencana(rencana):
 def baca_json(teks):
     try:
         data = json.loads(teks, object_pairs_hook=_objek_tanpa_duplikat)
+    except RecursionError:
+        raise ValueError("JSON bersarang terlalu dalam")
     except ValueError as exc:
         if isinstance(exc, json.JSONDecodeError):
             raise ValueError("JSON tidak valid: %s (baris %d)"
