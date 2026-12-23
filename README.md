@@ -20,7 +20,11 @@ SusunJadwal bisa **memeriksa** pilihan kelas yang kamu tentukan sendiri
 bebas bentrok secara otomatis (perintah `cari`): semua mata kuliah wajib
 terambil tepat satu kelas, mata kuliah pilihan diambil sebanyak mungkin
 selama muat, total SKS tidak melewati batas, dan waktu yang kamu larang
-(mis. Jumat 11:00–13:00) tidak dipakai kuliah.
+(mis. Jumat 11:00–13:00) tidak dipakai kuliah. Sejak Day-3, `cari`
+juga menerima **preferensi waktu lunak** (hindari pagi/Jumat siang/hari
+tertentu, jeda antarkelas, hari kosong) yang dinilai sebagai **skor
+0–100** per solusi, dan satu solusi bisa **diekspor ke CSV/Markdown**
+untuk dibuka di spreadsheet atau ditempel ke catatan.
 
 ## Cara menjalankan
 
@@ -236,9 +240,9 @@ Keluaran asli perintah di atas (tanpa `--maks`, bawaan menampilkan
 sampai 5 solusi):
 
 ```text
-Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu hari kuliah paling sedikit):
+Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu skor preferensi tertinggi, lalu hari kuliah paling sedikit):
 
-Solusi 1 — 19 SKS dari batas 24, 3 hari kuliah: IF301=A, IF302=A, IF303=B, IF304=B, IF305=A, IF306=A, IF307=B
+Solusi 1 — 19 SKS dari batas 24, skor 100/100, 3 hari kuliah: IF301=A, IF302=A, IF303=B, IF304=B, IF305=A, IF306=A, IF307=B
 Jadwal mingguan:
   Senin
     08:00-10:30  IF301 Basis Data kelas A (R.301)
@@ -267,9 +271,14 @@ Flag perintah `cari`:
   multi-pertemuan. Format yang salah adalah galat (kode keluar 2).
 - `--batas-sks N` — timpa batas SKS dari berkas.
 - `--json` — keluaran JSON terstruktur: `ada_solusi`, `batas_sks`,
-  `larangan`, `terpotong`, dan daftar `solusi` (masing-masing memuat
-  `total_sks`, `sks_pilihan_terambil`, `hari_terpakai`, `terpilih`
-  beserta pertemuannya, dan `tidak_diambil` beserta alasannya).
+  `larangan`, `preferensi`, `terpotong`, dan daftar `solusi`
+  (masing-masing memuat `total_sks`, `sks_pilihan_terambil`, `skor`,
+  `rincian_penalti`, `hari_terpakai`, `terpilih` beserta
+  pertemuannya, dan `tidak_diambil` beserta alasannya).
+- Flag preferensi waktu lunak dan ekspor dijelaskan di bagian
+  berikutnya: `--hindari-pagi`, `--hindari-jumat-siang`,
+  `--hindari-hari`, `--jeda-maks`, `--hari-kosong`, `--ekspor`,
+  `--solusi`.
 
 Contoh larangan waktu — Jumat 11:00–13:00 tidak boleh ada kuliah,
 solusinya bergeser ke kombinasi lain yang tetap 19 SKS dan malah bebas
@@ -281,9 +290,9 @@ python3 -m susunjadwal cari contoh/semester-5.json --maks 1 --larang "Jumat 11:0
 
 ```text
 Larangan waktu: Jumat 11:00-13:00
-Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu hari kuliah paling sedikit):
+Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu skor preferensi tertinggi, lalu hari kuliah paling sedikit):
 
-Solusi 1 — 19 SKS dari batas 24, 3 hari kuliah: IF301=B, IF302=B, IF303=B, IF304=A, IF305=A, IF306=B, IF307=A
+Solusi 1 — 19 SKS dari batas 24, skor 100/100, 3 hari kuliah: IF301=B, IF302=B, IF303=B, IF304=A, IF305=A, IF306=B, IF307=A
 Jadwal mingguan:
   Selasa
     08:00-10:30  IF304 Rekayasa Perangkat Lunak kelas A (R.306)
@@ -297,6 +306,143 @@ Jadwal mingguan:
     10:30-13:00  IF305 Pemrograman Web kelas A (Lab Web)
     13:00-15:30  IF301 Basis Data kelas B (Lab Basis Data)
 ```
+
+#### Preferensi waktu lunak dan skor solusi
+
+Selain larangan keras (`--larang`), kamu bisa menyatakan waktu yang
+**sebaiknya dihindari** lewat flag preferensi. Preferensi bersifat
+**lunak**: ia tidak pernah mengalahkan kendala keras — mata kuliah
+wajib tetap terambil, batas SKS dan `--larang` tetap mutlak — ia hanya
+memengaruhi peringkat di antara solusi yang sama-sama sah. Setiap
+solusi dinilai **skor 0–100** (`maks(0, 100 - total penalti)`) dan
+rincian penaltinya ditampilkan per item supaya bisa diaudit. Tanpa
+preferensi aktif, skor selalu 100.
+
+Definisi penalti eksplisit:
+
+| Flag | Arti | Penalti |
+|---|---|---|
+| `--hindari-pagi` | pertemuan **mulai sebelum 09:00** (mulai tepat 09:00 tidak kena) | **-10** per pertemuan |
+| `--hindari-jumat-siang` | pertemuan Jumat yang **beririsan 11:00–13:00** | **-15** per pertemuan |
+| `--hindari-hari "Sabtu,Minggu"` | pertemuan pada hari yang dihindari (nama hari Indonesia, boleh singkatan) | **-20** per pertemuan |
+| `--jeda-maks MENIT` (0–720) | jeda antarkelas pada hari yang sama melebihi MENIT | **-5 per jam kelebihan**, dibulatkan ke atas, per jeda |
+| `--hari-kosong N` (0–5) | target minimal N hari kosong **Senin–Jumat** | **-25 per hari kurang** dari target |
+
+Jeda dihitung antarpertemuan berurutan pada **hari yang sama**
+(termasuk pertemuan kedua kelas multi-pertemuan dan dua pertemuan
+kelas yang sama), bukan antarhari. Hari kosong hanya dihitung
+Senin–Jumat (Sabtu/Minggu tidak dihitung sebagai hari kosong).
+Nilai flag di luar rentang, nama hari tidak dikenal, atau koma kosong
+pada `--hindari-hari` adalah galat (kode keluar 2).
+
+Contoh: hindari pagi dan Jumat siang, jeda antarkelas sebaiknya
+paling lama 60 menit, dan targetkan 2 hari kosong Senin–Jumat.
+Solusi terbaik tetap 19 SKS — preferensi tidak mengorbankan SKS —
+dengan skor 80 (dua pertemuan pagi yang tidak terhindarkan), dan
+solusi kedua skor 70 karena tambahan penalti jeda Selasa:
+
+```bash
+python3 -m susunjadwal cari contoh/semester-5.json --maks 2 --hindari-pagi --hindari-jumat-siang --jeda-maks 60 --hari-kosong 2
+```
+
+Keluaran asli perintah di atas:
+
+```text
+Ditemukan 2 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu skor preferensi tertinggi, lalu hari kuliah paling sedikit):
+
+Solusi 1 — 19 SKS dari batas 24, skor 80/100, 3 hari kuliah: IF301=B, IF302=B, IF303=B, IF304=A, IF305=A, IF306=B, IF307=A
+  penalti -10: IF303 kelas B Kamis 08:00-10:30 mulai sebelum 09:00
+  penalti -10: IF304 kelas A Selasa 08:00-10:30 mulai sebelum 09:00
+Jadwal mingguan:
+  Selasa
+    08:00-10:30  IF304 Rekayasa Perangkat Lunak kelas A (R.306)
+    10:30-12:10  IF307 Keamanan Informasi kelas A (R.308)
+    13:00-14:40  IF301 Basis Data kelas B (R.302)
+  Rabu
+    10:30-12:10  IF306 Kecerdasan Buatan kelas B (R.307)
+    13:00-15:30  IF302 Sistem Operasi kelas B (R.304)
+  Kamis
+    08:00-10:30  IF303 Jaringan Komputer kelas B (R.305)
+    10:30-13:00  IF305 Pemrograman Web kelas A (Lab Web)
+    13:00-15:30  IF301 Basis Data kelas B (Lab Basis Data)
+
+Solusi 2 — 19 SKS dari batas 24, skor 70/100, 3 hari kuliah: IF301=B, IF302=B, IF303=B, IF304=A, IF305=A, IF306=B, IF307=B
+  penalti -10: IF303 kelas B Kamis 08:00-10:30 mulai sebelum 09:00
+  penalti -10: IF304 kelas A Selasa 08:00-10:30 mulai sebelum 09:00
+  penalti -10: jeda Selasa 10:30-13:00 antara IF304 dan IF301 melebihi 60 menit
+Jadwal mingguan:
+  Selasa
+    08:00-10:30  IF304 Rekayasa Perangkat Lunak kelas A (R.306)
+    13:00-14:40  IF301 Basis Data kelas B (R.302)
+  Rabu
+    10:30-12:10  IF306 Kecerdasan Buatan kelas B (R.307)
+    13:00-15:30  IF302 Sistem Operasi kelas B (R.304)
+  Kamis
+    08:00-10:30  IF303 Jaringan Komputer kelas B (R.305)
+    10:30-13:00  IF305 Pemrograman Web kelas A (Lab Web)
+    13:00-15:30  IF301 Basis Data kelas B (Lab Basis Data)
+    15:30-17:10  IF307 Keamanan Informasi kelas B (R.308)
+```
+
+#### Ekspor CSV/Markdown
+
+Satu solusi bisa diekspor ke stdout (arahkan ke berkas bila perlu)
+dengan `--ekspor csv` atau `--ekspor md`, dan `--solusi N` memilih
+solusi peringkat ke-N (bawaan 1; hanya berlaku bersama `--ekspor` —
+memakainya tanpa `--ekspor` adalah galat kode keluar 2, begitu juga
+menggabungkan `--ekspor` dengan `--json`, atau `--solusi` melebihi
+jumlah solusi yang ditemukan):
+
+```bash
+python3 -m susunjadwal cari contoh/semester-5.json --hindari-pagi --hindari-jumat-siang --jeda-maks 60 --hari-kosong 2 --ekspor csv > jadwal.csv
+python3 -m susunjadwal cari contoh/semester-5.json --hindari-pagi --hindari-jumat-siang --jeda-maks 60 --hari-kosong 2 --ekspor md --solusi 2 > jadwal.md
+```
+
+Keluaran asli ekspor CSV solusi peringkat 1 (satu baris per pertemuan,
+urut hari/jam):
+
+```csv
+kode,nama,sks,wajib,kelas,dosen,hari,mulai,selesai,ruang
+IF304,Rekayasa Perangkat Lunak,3,ya,A,"Dr. Maya Kusuma, M.Kom.",Selasa,08:00,10:30,R.306
+IF307,Keamanan Informasi,2,tidak,A,"Dr. Hendra Gunawan, M.Kom.",Selasa,10:30,12:10,R.308
+IF301,Basis Data,3,ya,B,"Dr. Budi Hartono, M.Kom.",Selasa,13:00,14:40,R.302
+IF306,Kecerdasan Buatan,2,tidak,B,"Dr. Lilis Suryani, M.T.",Rabu,10:30,12:10,R.307
+IF302,Sistem Operasi,3,ya,B,"Dr. Rina Marlina, M.Kom.",Rabu,13:00,15:30,R.304
+IF303,Jaringan Komputer,3,ya,B,"Dr. Dedi Supriadi, M.T.",Kamis,08:00,10:30,R.305
+IF305,Pemrograman Web,3,ya,A,"Fajar Nugroho, M.Kom.",Kamis,10:30,13:00,Lab Web
+IF301,Basis Data,3,ya,B,"Dr. Budi Hartono, M.Kom.",Kamis,13:00,15:30,Lab Basis Data
+```
+
+Keluaran asli ekspor Markdown solusi peringkat 2:
+
+```markdown
+# Jadwal kuliah — 19 SKS dari batas 24, skor preferensi 70/100
+
+| Hari | Jam | Kode | Mata kuliah | SKS | Kelas | Dosen | Ruang |
+| --- | --- | --- | --- | ---: | --- | --- | --- |
+| Selasa | 08:00-10:30 | IF304 | Rekayasa Perangkat Lunak | 3 | A | Dr. Maya Kusuma, M.Kom. | R.306 |
+| Selasa | 13:00-14:40 | IF301 | Basis Data | 3 | B | Dr. Budi Hartono, M.Kom. | R.302 |
+| Rabu | 10:30-12:10 | IF306 | Kecerdasan Buatan | 2 | B | Dr. Lilis Suryani, M.T. | R.307 |
+| Rabu | 13:00-15:30 | IF302 | Sistem Operasi | 3 | B | Dr. Rina Marlina, M.Kom. | R.304 |
+| Kamis | 08:00-10:30 | IF303 | Jaringan Komputer | 3 | B | Dr. Dedi Supriadi, M.T. | R.305 |
+| Kamis | 10:30-13:00 | IF305 | Pemrograman Web | 3 | A | Fajar Nugroho, M.Kom. | Lab Web |
+| Kamis | 13:00-15:30 | IF301 | Basis Data | 3 | B | Dr. Budi Hartono, M.Kom. | Lab Basis Data |
+| Kamis | 15:30-17:10 | IF307 | Keamanan Informasi | 2 | B | Dr. Hendra Gunawan, M.Kom. | R.308 |
+```
+
+Ekspor aman terhadap teks katalog yang jahat:
+
+- **CSV anti *formula-injection*** — sel yang diawali `=`, `+`, `-`,
+  `@`, `|`, atau `%` (termasuk setelah whitespace/tab/NBSP/BOM) diberi
+  awalan apostrof, jadi nama mata kuliah seperti `=2+5|cmd` atau dosen
+  `@SUM(A1)` tidak berubah menjadi formula saat dibuka di spreadsheet.
+  *Quoting* mengikuti modul `csv` standar (mis. nama dosen berkoma
+  ter-*quote* seperti contoh di atas).
+- **Markdown** — teks dibersihkan dari karakter kontrol/format/bidi,
+  lalu `&`, `<`, `>` di-*escape* menjadi entitas HTML dan `\`, `|`,
+  `[`, `]`, *backtick* di-*escape*, sehingga pipa, baris baru, tautan
+  `[teks](url)`, atau HTML seperti `<a href=...>klik</a>` di nama/dosen
+  tidak memecah tabel dan tidak menyuntikkan tautan aktif.
 
 #### Mata kuliah pilihan boleh tidak diambil
 
@@ -315,9 +461,9 @@ python3 -m susunjadwal cari contoh/semester-5.json --maks 1 --batas-sks 17
 ```
 
 ```text
-Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu hari kuliah paling sedikit):
+Ditemukan 1 solusi bebas bentrok (peringkat terbaik dulu: SKS pilihan terbanyak, lalu skor preferensi tertinggi, lalu hari kuliah paling sedikit):
 
-Solusi 1 — 17 SKS dari batas 17, 3 hari kuliah: IF301=A, IF302=A, IF303=A, IF304=B, IF305=B, IF306=A
+Solusi 1 — 17 SKS dari batas 17, skor 100/100, 3 hari kuliah: IF301=A, IF302=A, IF303=A, IF304=B, IF305=B, IF306=A
   tidak diambil: IF307 Keamanan Informasi (2 SKS) — jadwalnya muat, tapi SKS-nya lewat batas (17 + 2 > 17)
 Jadwal mingguan:
   Senin
@@ -369,7 +515,7 @@ wajib yang secara keseluruhan mustahil bebas bentrok.
 |---|---|
 | 0 | Sukses. Untuk `--pilih`: **aman** — pilihan lengkap semua mata kuliah wajib, tidak ada bentrok, dan total SKS tidak melewati batas. Untuk `cari`: ada solusi bebas bentrok. |
 | 1 | Belum aman / tidak ada solusi: ada bentrok, total SKS melewati batas, **mata kuliah wajib belum lengkap dipilih**, atau `cari` tidak menemukan kombinasi bebas bentrok (penyebabnya dijelaskan). Pilihan yang bersih tapi belum lengkap tetap kode 1, bukan aman. |
-| 2 | Berkas/pilihan/flag tidak valid: berkas tidak ditemukan, format salah, kode/kelas tak dikenal atau duplikat, `--maks` di luar 1–50, `--larang` formatnya salah, `--pilih` kosong. Pesan galatnya berbahasa Indonesia. |
+| 2 | Berkas/pilihan/flag tidak valid: berkas tidak ditemukan, format salah, kode/kelas tak dikenal atau duplikat, `--maks` di luar 1–50, `--larang` formatnya salah, `--pilih` kosong, flag preferensi di luar rentang/hari tidak dikenal, `--solusi` tanpa `--ekspor` atau melebihi jumlah solusi, `--ekspor` digabung `--json`. Pesan galatnya berbahasa Indonesia. |
 
 ## Cara deteksi bentrok bekerja
 
@@ -397,15 +543,61 @@ yang sama selalu menghasilkan urutan yang sama:
    jadwal kosong yang bebas bentrok.
 2. Lalu **jumlah mata kuliah pilihan terambil terbanyak** (dua mata
    kuliah 3 SKS mengalahkan satu mata kuliah 6 SKS).
-3. Lalu **hari kuliah paling sedikit** — jadwal terkumpul di hari yang
+3. Lalu **skor preferensi tertinggi** (lihat *Preferensi waktu lunak
+   dan skor solusi*; tanpa preferensi semua skor 100).
+4. Lalu **hari kuliah paling sedikit** — jadwal terkumpul di hari yang
    lebih sedikit lebih disukai.
-4. Terakhir urutan kelas menurut katalog, supaya hasilnya stabil.
+5. Terakhir urutan kelas menurut katalog, supaya hasilnya stabil.
+
+Urutan lengkapnya: **SKS pilihan → jumlah pilihan → skor preferensi →
+hari terpakai → urutan katalog**. *Branch-and-bound* memakai kunci
+optimistis yang memasukkan skor preferensi maksimum yang masih bisa
+dicapai (termasuk penalti jeda/hari-kosong yang tak terhindarkan),
+supaya cabang yang skornya lebih baik tidak salah terpotong —
+kebenaran peringkatnya diverifikasi terhadap pencarian *brute-force*
+pada katalog acak *seed* tetap termasuk preferensi dan larangan.
 
 Pencarian juga dibatasi jumlah langkahnya; bila batas itu tercapai
 pada katalog yang sangat besar/rumit, hasilnya ditandai **terpotong**
 secara jujur (di keluaran teks maupun field `terpotong` pada JSON) —
 solusi yang ditampilkan tetap sah dan bebas bentrok, hanya mungkin
 bukan yang peringkatnya paling atas.
+
+## Perbaikan audit sore 22 Desember 2026 dan pagi 23 Desember 2026
+
+Sebelum preferensi/ekspor ditulis, rancangan Day-3 diaudit sore
+22 Desember; syaratnya diterapkan sejak awal dan dijaga test regresi:
+
+- **Preferensi lunak tidak mengalahkan kendala keras** — wajib tetap
+  terambil, batas SKS dan `--larang` tetap mutlak; peringkat eksplisit
+  SKS pilihan → jumlah pilihan → skor preferensi → hari terpakai →
+  urutan katalog, dan kunci optimistis *branch-and-bound* memasukkan
+  skor maksimum yang masih bisa dicapai (dibuktikan *brute-force*
+  katalog acak *seed* tetap termasuk preferensi).
+- **Ekspor CSV anti *formula-injection*** — sel diawali `= + - @ | %`
+  (termasuk setelah whitespace/NBSP/tab) diberi awalan apostrof +
+  *quoting* modul `csv`; **ekspor Markdown** meng-*escape* pipa, baris
+  baru, dan tautan `[teks](url)` supaya tabel tidak pecah dan tidak
+  menyuntikkan tautan aktif.
+- **Jeda antarkelas** dihitung antarpertemuan pada hari yang sama
+  (termasuk multi-pertemuan), bukan antarhari; batas jam pagi/Jumat
+  siang/hari dihindari didefinisikan eksplisit (lihat tabel penalti).
+- **Galat `--larang` dibedakan** — jam tidak valid (mis. `25:00`,
+  `08:60`) kini dilaporkan "jam tidak valid (jam 0-24, menit 0-59)",
+  beda dari jam selesai tidak setelah jam mulai.
+
+Audit pagi 23 Desember menemukan tiga hal lagi, semuanya diperbaiki
+dan dijaga test regresi:
+
+- **(A) Kunci optimistis skor diperkuat** memasukkan penalti jeda dan
+  hari-kosong yang tak terhindarkan, sehingga katalog besar dengan
+  preferensi jeda/hari-kosong tidak lagi meledak/terpotong, dengan
+  peringkat tetap benar terhadap *brute-force*.
+- **(B) Ekspor Markdown meng-*escape* HTML** — `&`, `<`, `>` menjadi
+  entitas HTML, jadi `<a href=...>klik</a>` dan `<script>` di
+  nama/dosen tidak lolos apa adanya.
+- **(C) `--solusi N` tanpa `--ekspor`** kini galat jelas kode keluar 2,
+  bukan diam-diam diabaikan.
 
 ## Perbaikan audit sore 21 Desember 2026 dan pagi 22 Desember 2026
 
@@ -459,18 +651,16 @@ empat hal ini diperbaiki (masing-masing kini dijaga test regresi):
 Selain itu field CSV berlebih kini jadi galat yang menyebut nomor
 baris, bukan diabaikan diam-diam.
 
-## Batasan jujur (Day-2)
+## Batasan jujur (Day-3)
 
-- **Preferensi waktu dan skor belum ada.** Peringkat solusi Day-2
-  hanya berdasarkan SKS/jumlah pilihan terambil dan hari kuliah
-  paling sedikit (lihat *Cara peringkat solusi bekerja*). Menghindari
-  kuliah pagi, Jumat siang, hari tertentu, jeda antarkelas, atau hari
-  kosong — beserta skor solusinya — adalah pekerjaan Day-3. Untuk
-  sekarang, waktu yang benar-benar tidak boleh dipakai bisa dinyatakan
-  lewat `--larang`.
-- **Ekspor belum ada.** Hasil `cari`/`cek` baru bisa ditampilkan sebagai
-  teks atau JSON; ekspor CSV/Markdown menyusul Day-3 dan ekspor ICS
-  kalender Day-4.
+- **Ekspor ICS kalender belum ada** — menyusul Day-4 bersama
+  dokumentasi final v0.2.0. Untuk sekarang satu solusi bisa diekspor
+  ke CSV/Markdown, dan hasil `cari`/`cek` ditampilkan sebagai teks
+  atau JSON.
+- **Bobot penalti preferensi tetap** (pagi -10, Jumat siang -15, hari
+  dihindari -20, jeda -5/jam kelebihan, hari kosong -25/hari kurang)
+  dan belum bisa diubah lewat flag; yang bisa diatur adalah
+  preferensi mana yang aktif dan batas jeda/target hari kosongnya.
 - **Data jadwal harus diisi sendiri** dari pengumuman kampus ke berkas
   JSON/CSV. SusunJadwal tidak mengambil data dari sistem akademik mana
   pun, tidak memeriksa kuota kelas, prasyarat, atau bentrok ruang antar
@@ -483,9 +673,10 @@ baris, bukan diabaikan diam-diam.
 python3 -m unittest discover -s tests -v
 ```
 
-69 test (parser JSON/CSV, model, analisis, solver, CLI `cek`/`cari`,
-termasuk regresi audit pagi dan sore 21 Desember serta audit pagi
-22 Desember) — semuanya lolos di versi 0.1.0.
+93 test (parser JSON/CSV, model, analisis, solver, preferensi waktu,
+ekspor CSV/Markdown, CLI `cek`/`cari`, termasuk regresi audit pagi dan
+sore 21 Desember, audit pagi dan sore 22 Desember, serta audit pagi
+23 Desember) — semuanya lolos di versi 0.1.0.
 
 ## Checklist Day-1
 
@@ -514,10 +705,24 @@ termasuk regresi audit pagi dan sore 21 Desember serta audit pagi
 - [x] 69 unit test lolos
 - [x] README Day-2, versi tetap 0.1.0
 
+## Checklist Day-3
+
+- [x] Preferensi waktu lunak: `--hindari-pagi` (sebelum 09:00, -10),
+  `--hindari-jumat-siang` (Jumat 11:00–13:00, -15), `--hindari-hari`
+  (-20/pertemuan), `--jeda-maks` (-5/jam kelebihan), `--hari-kosong`
+  (-25/hari kurang Senin–Jumat); skor solusi 0–100 + rincian penalti
+- [x] Peringkat solusi: SKS pilihan → jumlah pilihan → skor preferensi
+  → hari terpakai → urutan katalog; preferensi tidak mengalahkan
+  wajib/batas SKS/`--larang`
+- [x] Ekspor CSV/Markdown satu solusi (`--ekspor csv|md`, `--solusi N`)
+  ke stdout, CSV anti *formula-injection*, Markdown anti pipa/tautan/HTML
+- [x] Perbaikan audit sore 22 Desember dan pagi 23 Desember (A/B/C)
+  + test regresi
+- [x] 93 unit test lolos
+- [x] README Day-3, versi tetap 0.1.0
+
 ## Roadmap
 
-- **Day-3** — preferensi waktu (hindari pagi/Jumat siang/hari tertentu,
-  jeda antarkelas, hari kosong) + skor solusi + ekspor CSV/Markdown.
 - **Day-4** — ekspor ICS kalender + dokumentasi final v0.2.0.
 
 ## Lisensi
