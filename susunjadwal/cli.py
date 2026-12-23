@@ -67,9 +67,9 @@ def _parser():
     cari.add_argument("--ekspor", choices=("csv", "md"), default=None,
                       help="ekspor satu solusi ke CSV/Markdown "
                            "(ke stdout, arahkan ke berkas bila perlu)")
-    cari.add_argument("--solusi", type=int, default=1, metavar="N",
+    cari.add_argument("--solusi", type=int, default=None, metavar="N",
                       help="solusi peringkat ke-N yang diekspor "
-                           "(bawaan 1)")
+                           "(hanya bersama --ekspor, bawaan 1)")
     return p
 
 
@@ -84,7 +84,10 @@ def main(argv=None):
             if args.ekspor and args.json:
                 raise ValueError("--ekspor tidak bisa digabung --json; "
                                  "pilih salah satu")
-            if args.solusi < 1:
+            if args.solusi is not None and not args.ekspor:
+                raise ValueError("--solusi hanya berlaku bersama "
+                                 "--ekspor csv|md")
+            if args.solusi is not None and args.solusi < 1:
                 raise ValueError("--solusi harus minimal 1, dapat %d"
                                  % args.solusi)
             preferensi = Preferensi(
@@ -100,12 +103,13 @@ def main(argv=None):
                 if not hasil.ada:
                     print(tampil_hasil_cari(hasil))
                     return 1
-                if args.solusi > len(hasil.solusi):
+                nomor = args.solusi if args.solusi is not None else 1
+                if nomor > len(hasil.solusi):
                     raise ValueError(
                         "--solusi %d melebihi jumlah solusi yang "
                         "ditemukan (%d); naikkan --maks"
-                        % (args.solusi, len(hasil.solusi)))
-                sol = hasil.solusi[args.solusi - 1]
+                        % (nomor, len(hasil.solusi)))
+                sol = hasil.solusi[nomor - 1]
                 teks = (ekspor_csv(sol) if args.ekspor == "csv"
                         else ekspor_markdown(sol, hasil.batas_sks))
                 sys.stdout.write(teks)

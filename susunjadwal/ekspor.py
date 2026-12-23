@@ -4,8 +4,11 @@ Teks katalog adalah data tak tepercaya: nama/dosen/ruang bisa diawali
 ``= + - @ | %`` (formula injection di spreadsheet) atau mengandung
 pipa/tautan Markdown. CSV: sel seperti itu diberi awalan apostrof
 (termasuk bila diawali whitespace/NBSP/tab) dan quoting modul ``csv``.
-Markdown: teks dibersihkan ``bersih_teks`` lalu ``\\ | [ ] ``` ``
-di-escape supaya tabel tidak pecah dan tidak ada tautan aktif.
+Markdown: teks dibersihkan ``bersih_teks``, ``& < >`` di-escape jadi
+entitas HTML (nama/dosen berisi ``<a href=...>`` atau ``<script>``
+tidak boleh jadi tautan/elemen aktif saat Markdown dirender), lalu
+``\\ | [ ] ``` `` di-escape supaya tabel tidak pecah dan tidak ada
+tautan aktif.
 """
 import csv
 import io
@@ -26,6 +29,10 @@ def aman_csv(teks):
 
 def aman_markdown(teks):
     teks = bersih_teks(teks)
+    # & dulu supaya entitas yang baru dibuat tidak ikut ter-escape dan
+    # teks "&lt;" dari katalog tetap tampil apa adanya, bukan jadi "<".
+    teks = teks.replace("&", "&amp;").replace("<", "&lt;") \
+               .replace(">", "&gt;")
     for ch in ("\\", "|", "[", "]", "`"):
         teks = teks.replace(ch, "\\" + ch)
     return teks

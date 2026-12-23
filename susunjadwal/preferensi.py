@@ -113,6 +113,13 @@ def penalti_pilihan(pilihan, preferensi):
                for per in pilihan.pertemuan)
 
 
+def penalti_jeda(jeda, jeda_maks):
+    """Penalti satu jeda antarkelas (menit) terhadap batas jeda_maks."""
+    if jeda <= jeda_maks:
+        return 0
+    return PENALTI_JEDA_PER_JAM * math.ceil((jeda - jeda_maks) / 60)
+
+
 def nilai_solusi(terpilih, preferensi):
     """(skor, rincian) untuk daftar [(MataKuliah, Pilihan)].
 
@@ -157,8 +164,7 @@ def nilai_solusi(terpilih, preferensi):
             for (a, mka, _), (b, mkb, _) in zip(isi, isi[1:]):
                 jeda = b.mulai - a.selesai
                 if jeda > preferensi.jeda_maks:
-                    penalti = PENALTI_JEDA_PER_JAM * math.ceil(
-                        (jeda - preferensi.jeda_maks) / 60)
+                    penalti = penalti_jeda(jeda, preferensi.jeda_maks)
                     tambah("jeda", penalti,
                            "jeda %s %s-%s antara %s dan %s melebihi "
                            "%d menit" % (HARI[hari], format_jam(a.selesai),
