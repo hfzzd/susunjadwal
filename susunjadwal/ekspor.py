@@ -1,4 +1,4 @@
-"""Ekspor satu solusi ke CSV dan Markdown.
+"""Ekspor satu solusi ke CSV, Markdown, dan ICS (kalender).
 
 Teks katalog adalah data tak tepercaya: nama/dosen/ruang bisa diawali
 ``= + - @ | %`` (formula injection di spreadsheet) atau mengandung
@@ -8,10 +8,14 @@ Markdown: teks dibersihkan ``bersih_teks``, ``& < >`` di-escape jadi
 entitas HTML (nama/dosen berisi ``<a href=...>`` atau ``<script>``
 tidak boleh jadi tautan/elemen aktif saat Markdown dirender), lalu
 ``\\ | [ ] ``` `` di-escape supaya tabel tidak pecah dan tidak ada
-tautan aktif.
+tautan aktif. ICS: teks di-escape menurut RFC 5545 (backslash, koma,
+titik-koma, baris baru) dan baris dilipat maks 75 oktet tanpa memotong
+karakter UTF-8 multibyte di tengah.
 """
 import csv
 import io
+import re
+from datetime import date
 
 from .model import bersih_teks, format_jam
 
@@ -36,6 +40,65 @@ def aman_markdown(teks):
     for ch in ("\\", "|", "[", "]", "`"):
         teks = teks.replace(ch, "\\" + ch)
     return teks
+
+
+def aman_ics(teks):
+    """Escape teks ICS menurut RFC 5545.
+
+    Urutan penting: backslash dulu, supaya backslash yang baru
+    ditambahkan untuk koma/titik-koma tidak ikut ter-escape dobel.
+    Teks dibersihkan ``bersih_teks`` dulu (karakter kontrol/bidi
+    hilang, baris baru jadi spasi), jadi tidak ada baris ICS palsu
+    yang bisa disuntikkan lewat nama/dosen/ruang.
+    """
+    teks = bersih_teks(teks)
+    return (teks.replace("\\", "\\\\")
+                .replace(";", "\\;")
+                .replace(",", "\\,"))
+
+
+def lipat_baris_ics(baris):
+    """Lipat satu baris logis ICS maks 75 oktet (RFC 5545 §3.1).
+
+    Baris lanjutan diawali satu spasi (spasi itu ikut hitungan 75
+    oktet). Pemotongan per karakter dengan menghitung panjang UTF-8,
+    jadi karakter multibyte (huruf beraksen, emoji) tidak pernah
+    terpotong di tengah.
+    """
+    potongan = []
+    kini = ""
+    kini_oktet = 0
+    batas = 75
+    for ch in baris:
+        n = len(ch.encode("utf-8"))
+        if kini_oktet + n > batas:
+            potongan.append(kini)
+            kini = " " + ch
+            kini_oktet = 1 + n
+            batas = 75
+        else:
+            kini += ch
+            kini_oktet += n
+    potongan.append(kini)
+    return potongan
+
+
+_FORMAT_TANGGAL = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def parse_tanggal_mulai(teks):
+    """'2026-02-09' -> date; format lain/tanggal mustahil = ValueError."""
+    cocok = _FORMAT_TANGGAL.match(str(teks).strip())
+    if not cocok:
+        raise ValueError(
+            "tanggal mulai %r tidak berbentuk YYYY-MM-DD, "
+            "mis. 2026-02-09" % str(teks).strip())
+    try:
+        return date(int(cocok.group(1)), int(cocok.group(2)),
+                    int(cocok.group(3)))
+    except ValueError:
+        raise ValueError(
+            "tanggal mulai %s tidak ada di kalender" % str(teks).strip())
 
 
 def _baris(solusi):
