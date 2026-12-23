@@ -11,7 +11,8 @@ import sys
 from . import __version__
 from .analisis import cek_pilihan, pasangan_mustahil, parse_pilihan
 from .model import bersih_teks
-from .ekspor import ekspor_csv, ekspor_markdown
+from .ekspor import (MAKS_MINGGU, ekspor_csv, ekspor_ics,
+                     ekspor_markdown, parse_tanggal_mulai)
 from .parser import baca_berkas
 from .preferensi import Preferensi, parse_hindari_hari
 from .solver import cari_solusi, parse_larangan
@@ -64,12 +65,20 @@ def _parser():
     cari.add_argument("--hari-kosong", type=int, default=0, metavar="N",
                       help="preferensi lunak: target minimal N hari "
                            "kosong Senin-Jumat (penalti 25/hari kurang)")
-    cari.add_argument("--ekspor", choices=("csv", "md"), default=None,
-                      help="ekspor satu solusi ke CSV/Markdown "
-                           "(ke stdout, arahkan ke berkas bila perlu)")
+    cari.add_argument("--ekspor", choices=("csv", "md", "ics"),
+                      default=None,
+                      help="ekspor satu solusi ke CSV/Markdown/ICS "
+                           "kalender (ke stdout, arahkan ke berkas "
+                           "bila perlu)")
     cari.add_argument("--solusi", type=int, default=None, metavar="N",
                       help="solusi peringkat ke-N yang diekspor "
                            "(hanya bersama --ekspor, bawaan 1)")
+    cari.add_argument("--mulai", metavar="YYYY-MM-DD", default=None,
+                      help="tanggal mulai semester untuk --ekspor ics "
+                           "(wajib untuk ics), mis. 2026-02-09")
+    cari.add_argument("--minggu", type=int, default=None, metavar="N",
+                      help="jumlah minggu perkuliahan untuk "
+                           "--ekspor ics (1-52, bawaan 16)")
     return p
 
 
@@ -86,7 +95,26 @@ def main(argv=None):
                                  "pilih salah satu")
             if args.solusi is not None and not args.ekspor:
                 raise ValueError("--solusi hanya berlaku bersama "
-                                 "--ekspor csv|md")
+                                 "--ekspor csv|md|ics")
+            if args.ekspor == "ics" and not args.mulai:
+                raise ValueError("--ekspor ics butuh --mulai "
+                                 "YYYY-MM-DD (tanggal mulai semester)")
+            if args.mulai is not None and args.ekspor != "ics":
+                raise ValueError("--mulai hanya berlaku bersama "
+                                 "--ekspor ics")
+            if args.minggu is not None and args.ekspor != "ics":
+                raise ValueError("--minggu hanya berlaku bersama "
+                                 "--ekspor ics")
+            # Validasi flag ICS di muka: tanggal/jumlah minggu yang
+            # salah adalah galat (exit 2) bahkan bila tidak ada solusi.
+            tanggal_mulai = None
+            if args.ekspor == "ics":
+                tanggal_mulai = parse_tanggal_mulai(args.mulai)
+                if args.minggu is not None and not (
+                        1 <= args.minggu <= MAKS_MINGGU):
+                    raise ValueError(
+                        "--minggu harus bilangan bulat 1-%d, dapat %d"
+                        % (MAKS_MINGGU, args.minggu))
             if args.solusi is not None and args.solusi < 1:
                 raise ValueError("--solusi harus minimal 1, dapat %d"
                                  % args.solusi)
@@ -110,8 +138,15 @@ def main(argv=None):
                         "ditemukan (%d); naikkan --maks"
                         % (nomor, len(hasil.solusi)))
                 sol = hasil.solusi[nomor - 1]
-                teks = (ekspor_csv(sol) if args.ekspor == "csv"
-                        else ekspor_markdown(sol, hasil.batas_sks))
+                if args.ekspor == "csv":
+                    teks = ekspor_csv(sol)
+                elif args.ekspor == "ics":
+                    teks = ekspor_ics(
+                        sol, tanggal_mulai,
+                        minggu=(args.minggu if args.minggu is not None
+                                else 16))
+                else:
+                    teks = ekspor_markdown(sol, hasil.batas_sks)
                 sys.stdout.write(teks)
                 return 0
             if args.json:
