@@ -145,3 +145,117 @@ def ekspor_markdown(solusi, batas_sks=None):
                 aman_markdown(mk.kode), aman_markdown(mk.nama), mk.sks,
                 aman_markdown(alasan)))
     return "\n".join(baris) + "\n"
+
+
+# Zona waktu tetap Asia/Jakarta (WIB, UTC+7, tanpa DST). Ditulis
+# eksplisit sebagai VTIMEZONE + TZID supaya jam kuliah tidak bergeser
+# saat kalender dibuka di zona waktu lain — bukan floating time dan
+# bukan UTC diam-diam.
+ZONA_WAKTU = "Asia/Jakarta"
+_BYDAY = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+MAKS_MINGGU = 52
+
+
+def _uid_ics(mk, pilihan, per):
+    """UID deterministik dari kode+kelas+hari+jam.
+
+    Ekspor ulang solusi yang sama menghasilkan UID yang sama, jadi
+    impor ulang ke aplikasi kalender memperbarui acara yang ada,
+    bukan menggandakannya.
+    """
+    import hashlib
+    kunci = "\x1f".join([mk.kode, pilihan.kelas, str(per.hari),
+                         str(per.mulai), str(per.selesai)])
+    sidik = hashlib.sha256(kunci.encode("utf-8")).hexdigest()[:24]
+    return "susunjadwal-%s@susunjadwal" % sidik
+
+
+def _tanggal_pertama(tanggal_mulai, hari):
+    """Tanggal hari kuliah pertama pada/setelah tanggal mulai semester."""
+    from datetime import timedelta
+    selisih = (hari - tanggal_mulai.weekday()) % 7
+    return tanggal_mulai + timedelta(days=selisih)
+
+
+def _stempel(tanggal, menit):
+    """(date, menit sejak tengah malam) -> 'YYYYMMDDTHHMMSS' lokal.
+
+    Selesai 24:00 sah di katalog; di ICS itu bukan T240000 di tanggal
+    yang sama melainkan 00:00 hari berikutnya.
+    """
+    from datetime import timedelta
+    hari_extra, menit = divmod(menit, 24 * 60)
+    tanggal = tanggal + timedelta(days=hari_extra)
+    return "%sT%02d%02d00" % (tanggal.strftime("%Y%m%d"),
+                               menit // 60, menit % 60)
+
+
+def ekspor_ics(solusi, tanggal_mulai, minggu=16, dtstamp=None):
+    """Satu solusi -> teks ICS, satu VEVENT berulang mingguan per pertemuan.
+
+    ``tanggal_mulai``: date awal semester; kemunculan pertama tiap
+    pertemuan adalah hari kuliahnya yang pertama pada/setelah tanggal
+    itu. ``minggu``: jumlah kemunculan (COUNT), bawaan 16 minggu
+    perkuliahan. ``dtstamp``: datetime UTC untuk DTSTAMP (bawaan
+    sekarang); bisa diisi untuk hasil yang deterministik di test.
+    """
+    if isinstance(minggu, bool) or not isinstance(minggu, int) \
+            or not 1 <= minggu <= MAKS_MINGGU:
+        raise ValueError("--minggu harus bilangan bulat 1-%d, dapat %r"
+                         % (MAKS_MINGGU, minggu))
+    if dtstamp is None:
+        from datetime import datetime, timezone
+        dtstamp = datetime.now(timezone.utc)
+    cap = dtstamp.strftime("%Y%m%dT%H%M%SZ")
+
+    baris = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//SusunJadwal//Jadwal Kuliah//ID",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "X-WR-CALNAME:Jadwal Kuliah",
+        "X-WR-TIMEZONE:" + ZONA_WAKTU,
+        "BEGIN:VTIMEZONE",
+        "TZID:" + ZONA_WAKTU,
+        "BEGIN:STANDARD",
+        "DTSTART:19700101T000000",
+        "TZOFFSETFROM:+0700",
+        "TZOFFSETTO:+0700",
+        "TZNAME:WIB",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+    ]
+    for _, _, _, mk, p, per in _baris(solusi):
+        pertama = _tanggal_pertama(tanggal_mulai, per.hari)
+        ringkasan = "%s %s (kelas %s)" % (mk.kode, mk.nama, p.kelas)
+        rincian = "%s %s, kelas %s, %d SKS, %s" % (
+            mk.kode, mk.nama, p.kelas, mk.sks,
+            "wajib" if mk.wajib else "pilihan")
+        if p.dosen:
+            rincian += ", dosen " + p.dosen
+        baris += [
+            "BEGIN:VEVENT",
+            "UID:" + _uid_ics(mk, p, per),
+            "DTSTAMP:" + cap,
+            "DTSTART;TZID=%s:%s" % (ZONA_WAKTU,
+                                    _stempel(pertama, per.mulai)),
+            # DTEND 24:00 digeser _stempel ke 00:00 hari berikutnya;
+            # RRULE tetap menempel hari kuliah asli lewat DTSTART.
+            "DTEND;TZID=%s:%s" % (ZONA_WAKTU,
+                                  _stempel(pertama, per.selesai)),
+            "RRULE:FREQ=WEEKLY;COUNT=%d;BYDAY=%s"
+            % (minggu, _BYDAY[per.hari]),
+            "SUMMARY:" + aman_ics(ringkasan),
+        ]
+        if per.ruang:
+            baris.append("LOCATION:" + aman_ics(per.ruang))
+        baris += [
+            "DESCRIPTION:" + aman_ics(rincian),
+            "END:VEVENT",
+        ]
+    baris.append("END:VCALENDAR")
+    terlipat = []
+    for b in baris:
+        terlipat.extend(lipat_baris_ics(b))
+    return "\r\n".join(terlipat) + "\r\n"
