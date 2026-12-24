@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "susunjadwal"
-version = "0.1.0"
+version = "0.2.0"
 description = "Penyusun jadwal kuliah bebas bentrok untuk mahasiswa Indonesia — solver constraint, batas SKS, preferensi waktu, ekspor CSV/ICS. CLI Python offline berbahasa Indonesia."
 readme = "README.md"
 license = { text = "MIT" }

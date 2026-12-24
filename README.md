@@ -1,6 +1,6 @@
 # SusunJadwal
 
-**Versi 0.1.0** — penyusun jadwal kuliah bebas bentrok untuk mahasiswa
+**Versi 0.2.0** — penyusun jadwal kuliah bebas bentrok untuk mahasiswa
 Indonesia. CLI Python *offline* (tanpa internet), hanya memakai pustaka
 standar, seluruh pesan berbahasa Indonesia.
 
@@ -24,7 +24,10 @@ selama muat, total SKS tidak melewati batas, dan waktu yang kamu larang
 juga menerima **preferensi waktu lunak** (hindari pagi/Jumat siang/hari
 tertentu, jeda antarkelas, hari kosong) yang dinilai sebagai **skor
 0–100** per solusi, dan satu solusi bisa **diekspor ke CSV/Markdown**
-untuk dibuka di spreadsheet atau ditempel ke catatan.
+untuk dibuka di spreadsheet atau ditempel ke catatan. Sejak Day-4,
+satu solusi juga bisa **diekspor ke ICS** untuk diimpor ke aplikasi
+kalender (Google Calendar, Apple Calendar, Outlook, dan sejenisnya)
+sebagai acara kuliah berulang mingguan.
 
 ## Cara menjalankan
 
@@ -278,7 +281,7 @@ Flag perintah `cari`:
 - Flag preferensi waktu lunak dan ekspor dijelaskan di bagian
   berikutnya: `--hindari-pagi`, `--hindari-jumat-siang`,
   `--hindari-hari`, `--jeda-maks`, `--hari-kosong`, `--ekspor`,
-  `--solusi`.
+  `--solusi`, `--mulai`, `--minggu`.
 
 Contoh larangan waktu — Jumat 11:00–13:00 tidak boleh ada kuliah,
 solusinya bergeser ke kombinasi lain yang tetap 19 SKS dan malah bebas
@@ -384,10 +387,11 @@ Jadwal mingguan:
     15:30-17:10  IF307 Keamanan Informasi kelas B (R.308)
 ```
 
-#### Ekspor CSV/Markdown
+#### Ekspor CSV/Markdown/ICS
 
 Satu solusi bisa diekspor ke stdout (arahkan ke berkas bila perlu)
-dengan `--ekspor csv` atau `--ekspor md`, dan `--solusi N` memilih
+dengan `--ekspor csv`, `--ekspor md`, atau `--ekspor ics`, dan
+`--solusi N` memilih
 solusi peringkat ke-N (bawaan 1; hanya berlaku bersama `--ekspor` —
 memakainya tanpa `--ekspor` adalah galat kode keluar 2, begitu juga
 menggabungkan `--ekspor` dengan `--json`, atau `--solusi` melebihi
@@ -443,6 +447,112 @@ Ekspor aman terhadap teks katalog yang jahat:
   `[`, `]`, *backtick* di-*escape*, sehingga pipa, baris baru, tautan
   `[teks](url)`, atau HTML seperti `<a href=...>klik</a>` di nama/dosen
   tidak memecah tabel dan tidak menyuntikkan tautan aktif.
+
+#### Ekspor ICS kalender
+
+Ekspor ICS mengubah satu solusi menjadi berkas kalender `.ics`
+(RFC 5545) berisi satu acara (`VEVENT`) berulang mingguan untuk
+**setiap pertemuan** — kelas multi-pertemuan (teori + praktikum)
+menjadi dua acara terpisah sesuai hari/jamnya masing-masing.
+Flag-nya:
+
+- `--ekspor ics` — wajib digabung `--mulai`; menggabungkannya dengan
+  `--json` adalah galat kode keluar 2 (pola yang sama seperti ekspor
+  CSV/Markdown).
+- `--mulai YYYY-MM-DD` — tanggal mulai semester, **wajib** untuk ICS.
+  Formatnya ketat `YYYY-MM-DD` dan tanggalnya harus nyata
+  (`2026-02-30` ditolak); format lain adalah galat kode keluar 2.
+- `--minggu N` — jumlah minggu perkuliahan, 1–52, **bawaan 16**.
+  Di luar rentang itu galat kode keluar 2.
+- `--solusi N` — solusi peringkat ke-N yang diekspor (bawaan 1),
+  sama seperti ekspor CSV/Markdown; melebihi jumlah solusi yang
+  ditemukan adalah galat yang menyebut `--maks`.
+- `--mulai`/`--minggu` tanpa `--ekspor ics` adalah galat kode
+  keluar 2, bukan diam-diam diabaikan. Semua flag ICS divalidasi
+  **di muka**: flag yang salah tetap kode keluar 2 bahkan pada
+  katalog yang tidak punya solusi (yang sah tetap kode keluar 1).
+
+```bash
+python3 -m susunjadwal cari contoh/semester-5.json --ekspor ics --mulai 2026-02-09 > jadwal.ics
+python3 -m susunjadwal cari contoh/semester-5.json --ekspor ics --mulai 2026-02-09 --minggu 14 --solusi 2 > jadwal.ics
+```
+
+Lalu impor `jadwal.ics` ke aplikasi kalendermu. Cuplikan keluaran
+asli perintah pertama di atas (7 acara untuk 7 pertemuan solusi
+peringkat 1; `DTSTAMP` adalah cap waktu ekspor dalam UTC, jadi
+nilainya akan berbeda saat kamu menjalankannya — selebihnya persis
+sama; berkas aslinya memakai akhir baris CRLF sesuai RFC 5545):
+
+```ics
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SusunJadwal//Jadwal Kuliah//ID
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Jadwal Kuliah
+X-WR-TIMEZONE:Asia/Jakarta
+BEGIN:VTIMEZONE
+TZID:Asia/Jakarta
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0700
+TZOFFSETTO:+0700
+TZNAME:WIB
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:susunjadwal-bfed2f7a29ebe99d093daf91@susunjadwal
+DTSTAMP:20261224T061048Z
+DTSTART;TZID=Asia/Jakarta:20260209T080000
+DTEND;TZID=Asia/Jakarta:20260209T103000
+RRULE:FREQ=WEEKLY;COUNT=16;BYDAY=MO
+SUMMARY:IF301 Basis Data (kelas A)
+LOCATION:R.301
+DESCRIPTION:IF301 Basis Data\, kelas A\, 3 SKS\, wajib\, dosen Dr. Siti Ami
+ nah\, M.T.
+END:VEVENT
+```
+
+Keputusan dan aturan ekspor ICS, semuanya eksplisit:
+
+- **Zona waktu eksplisit Asia/Jakarta (WIB, +07:00)** — berkas
+  memuat komponen `VTIMEZONE` untuk `Asia/Jakarta` dan setiap
+  `DTSTART`/`DTEND` memakai `TZID=Asia/Jakarta`. Bukan waktu
+  *floating* (tanpa zona, yang ditafsirkan beda-beda oleh tiap
+  aplikasi) dan bukan UTC diam-diam yang menggeser jam kuliah.
+  Jam kuliah di katalog adalah jam dinding WIB, dan tetap jam
+  dinding WIB di kalender mana pun berkas ini diimpor. Satu-satunya
+  cap UTC adalah `DTSTAMP` (wajib UTC menurut RFC 5545), yaitu
+  waktu berkas diekspor, bukan jam kuliah.
+- **Kemunculan pertama** tiap acara adalah **hari kuliah pertama
+  pada atau setelah tanggal `--mulai`**, bukan selalu tanggal mulai
+  itu sendiri. Mis. `--mulai 2026-02-11` (Rabu): kelas Senin pertama
+  kali muncul 2026-02-16, sedangkan kelas Kamis/Jumat muncul pada
+  minggu yang sama (12/13 Februari).
+- **Pengulangan mingguan sebanyak `--minggu` kali**
+  (`RRULE:FREQ=WEEKLY;COUNT=16;BYDAY=MO` pada contoh di atas):
+  `COUNT` adalah jumlah kemunculan, jadi `--minggu 16` berarti
+  16 kali kuliah untuk pertemuan itu, terhitung dari kemunculan
+  pertamanya masing-masing.
+- **Selesai `24:00` digeser ke 00:00 hari berikutnya** — selesai
+  tepat tengah malam sah di katalog, tapi ICS tidak mengenal
+  `T240000`; kelas Senin 22:00–24:00 menjadi `DTSTART` Senin 22:00,
+  `DTEND` Selasa 00:00, dengan `BYDAY` tetap hari kuliah aslinya
+  (Senin). Berlaku juga untuk kelas Minggu malam.
+- **Teks di-*escape* sesuai RFC 5545** — *backslash*, koma, dan
+  titik-koma pada nama mata kuliah/dosen/ruang di-*escape* (urutan
+  *backslash* dulu, terlihat sebagai `\,` pada `DESCRIPTION` di
+  atas), dan karakter kontrol/format/bidi dibuang lebih dulu
+  sehingga teks katalog tidak bisa menyuntikkan baris ICS palsu.
+- **Baris dilipat maks 75 oktet** (CRLF + satu spasi, terlihat pada
+  `DESCRIPTION` yang terlipat di atas) tanpa memotong karakter
+  UTF-8 *multibyte* di tengah — nama beraksen/emoji tetap utuh
+  setelah *unfolding*.
+- **UID deterministik** — diturunkan dari kode + kelas + hari + jam
+  + tanggal kemunculan pertama, jadi mengekspor ulang solusi
+  semester yang sama menghasilkan UID yang sama dan impor ulang
+  tidak menggandakan acara; semester berbeda (mis. Februari vs
+  Agustus) UID-nya berbeda sehingga tidak saling menimpa.
 
 #### Mata kuliah pilihan boleh tidak diambil
 
@@ -506,7 +616,7 @@ wajib yang secara keseluruhan mustahil bebas bentrok.
   maupun hasil `cari`), cocok diproses program lain. Hasil cek JSON
   memuat `aman`, `total_sks`, `batas_sks`, `lewat_batas`, `terpilih`,
   `bentrok`, dan `wajib_belum_dipilih`.
-- `--version` — menampilkan `SusunJadwal 0.1.0`.
+- `--version` — menampilkan `SusunJadwal 0.2.0`.
 - `-h` / `--help` — bantuan.
 
 ### Kode keluar
@@ -515,7 +625,7 @@ wajib yang secara keseluruhan mustahil bebas bentrok.
 |---|---|
 | 0 | Sukses. Untuk `--pilih`: **aman** — pilihan lengkap semua mata kuliah wajib, tidak ada bentrok, dan total SKS tidak melewati batas. Untuk `cari`: ada solusi bebas bentrok. |
 | 1 | Belum aman / tidak ada solusi: ada bentrok, total SKS melewati batas, **mata kuliah wajib belum lengkap dipilih**, atau `cari` tidak menemukan kombinasi bebas bentrok (penyebabnya dijelaskan). Pilihan yang bersih tapi belum lengkap tetap kode 1, bukan aman. |
-| 2 | Berkas/pilihan/flag tidak valid: berkas tidak ditemukan, format salah, kode/kelas tak dikenal atau duplikat, `--maks` di luar 1–50, `--larang` formatnya salah, `--pilih` kosong, flag preferensi di luar rentang/hari tidak dikenal, `--solusi` tanpa `--ekspor` atau melebihi jumlah solusi, `--ekspor` digabung `--json`. Pesan galatnya berbahasa Indonesia. |
+| 2 | Berkas/pilihan/flag tidak valid: berkas tidak ditemukan, format salah, kode/kelas tak dikenal atau duplikat, `--maks` di luar 1–50, `--larang` formatnya salah, `--pilih` kosong, flag preferensi di luar rentang/hari tidak dikenal, `--solusi` tanpa `--ekspor` atau melebihi jumlah solusi, `--ekspor` digabung `--json`, `--ekspor ics` tanpa `--mulai` atau `--mulai` formatnya salah/tanggalnya mustahil, `--minggu` di luar 1–52, `--mulai`/`--minggu` tanpa `--ekspor ics`. Pesan galatnya berbahasa Indonesia. |
 
 ## Cara deteksi bentrok bekerja
 
@@ -562,6 +672,50 @@ pada katalog yang sangat besar/rumit, hasilnya ditandai **terpotong**
 secara jujur (di keluaran teks maupun field `terpotong` pada JSON) —
 solusi yang ditampilkan tetap sah dan bebas bentrok, hanya mungkin
 bukan yang peringkatnya paling atas.
+
+## Perbaikan audit sore 23 Desember 2026 dan pagi 24 Desember 2026
+
+Sebelum ekspor ICS ditulis, rancangan Day-4 diaudit sore
+23 Desember dengan menjalankan kode Day-3; syaratnya diterapkan
+sejak awal dan dijaga test regresi:
+
+- **Selesai `24:00`** sah di katalog (kelas Senin 22:00–24:00 lolos
+  `cek` dan ekspor CSV/Markdown), jadi `DTEND` ICS digeser ke 00:00
+  hari berikutnya — bukan `T240000` — dengan `BYDAY` tetap hari
+  kuliah aslinya.
+- **Koma, titik-koma, dan *backslash*** pada nama/dosen/ruang lolos
+  apa adanya dari pembersihan teks Day-3, jadi teks ICS
+  (`SUMMARY`/`LOCATION`/`DESCRIPTION`) meng-*escape* ketiganya
+  sesuai RFC 5545, urutan *backslash* dulu.
+- **Baris ICS dilipat maks 75 oktet** tanpa memotong karakter UTF-8
+  *multibyte* (nama beraksen/emoji) di tengah.
+- **UID deterministik** dan `DTSTAMP` UTC wajib ada, supaya impor
+  ulang tidak menggandakan acara.
+- **Kemunculan pertama** = hari kuliah pertama pada/setelah tanggal
+  mulai, durasi semester eksplisit lewat `COUNT` minggu, dan
+  keputusan zona waktu (Asia/Jakarta + `VTIMEZONE`) ditulis
+  eksplisit — bukan *floating*/UTC diam-diam.
+- **Pola flag Day-3 diteruskan**: `--ekspor ics` gabung `--json`
+  galat kode keluar 2, `--solusi` tanpa `--ekspor` tetap galat,
+  `--solusi` melebihi jumlah solusi galat menyebut `--maks`.
+
+Audit pagi 24 Desember pada kode ICS sesi pertama menemukan empat
+hal lagi, semuanya diperbaiki dan dijaga test regresi:
+
+- **UID per semester** — kunci UID kini memasukkan tanggal
+  kemunculan pertama dan menormalisasi kapitalisasi kode/kelas,
+  jadi ekspor Februari vs Agustus tidak lagi bertabrakan UID-nya
+  (dan saling menimpa di kalender), sementara ekspor ulang semester
+  yang sama — termasuk beda kapitalisasi kode/kelas — tetap sama.
+- **Format tahun manual** — `--mulai 0001-01-01` tidak lagi
+  menghasilkan `DTSTART` rusak (format `%Y` tidak mengisi nol di
+  depan); tahun selalu empat digit.
+- **Batas kalender 9999-12-31** — kemunculan pertama, `DTEND`
+  24:00, atau akhir pengulangan yang melewati batas itu kini galat
+  Bahasa Indonesia kode keluar 2, bukan *crash*/*traceback*.
+- **`DTSTAMP` berzona waktu dikonversi ke UTC** dengan benar
+  (mis. +07:00 pukul 12:00 menjadi `050000Z`), bukan ditempeli `Z`
+  apa adanya.
 
 ## Perbaikan audit sore 22 Desember 2026 dan pagi 23 Desember 2026
 
@@ -651,12 +805,17 @@ empat hal ini diperbaiki (masing-masing kini dijaga test regresi):
 Selain itu field CSV berlebih kini jadi galat yang menyebut nomor
 baris, bukan diabaikan diam-diam.
 
-## Batasan jujur (Day-3)
+## Batasan jujur
 
-- **Ekspor ICS kalender belum ada** — menyusul Day-4 bersama
-  dokumentasi final v0.2.0. Untuk sekarang satu solusi bisa diekspor
-  ke CSV/Markdown, dan hasil `cari`/`cek` ditampilkan sebagai teks
-  atau JSON.
+- **Hari libur dan pekan UTS/UAS tidak dikecualikan dari ekspor
+  ICS** — acara berulang mingguan sebanyak `--minggu` kali tanpa
+  pengecualian (`EXDATE`). Kuliah yang jatuh pada hari libur
+  nasional, libur kampus, atau pekan ujian harus dihapus/diubah
+  manual di aplikasi kalender setelah impor.
+- **Satu zona waktu saja: Asia/Jakarta (WIB)** — jam kuliah selalu
+  ditafsirkan sebagai jam dinding WIB. Kampus di WITA/WIT belum
+  didukung flag zona waktu; jamnya akan tampil sebagai WIB di
+  kalender.
 - **Bobot penalti preferensi tetap** (pagi -10, Jumat siang -15, hari
   dihindari -20, jeda -5/jam kelebihan, hari kosong -25/hari kurang)
   dan belum bisa diubah lewat flag; yang bisa diatur adalah
@@ -673,10 +832,11 @@ baris, bukan diabaikan diam-diam.
 python3 -m unittest discover -s tests -v
 ```
 
-93 test (parser JSON/CSV, model, analisis, solver, preferensi waktu,
-ekspor CSV/Markdown, CLI `cek`/`cari`, termasuk regresi audit pagi dan
-sore 21 Desember, audit pagi dan sore 22 Desember, serta audit pagi
-23 Desember) — semuanya lolos di versi 0.1.0.
+121 test (parser JSON/CSV, model, analisis, solver, preferensi waktu,
+ekspor CSV/Markdown/ICS, CLI `cek`/`cari`, termasuk regresi audit pagi
+dan sore 21 Desember, audit pagi dan sore 22 Desember, audit pagi dan
+sore 23 Desember, serta audit pagi 24 Desember) — semuanya lolos di
+versi 0.2.0.
 
 ## Checklist Day-1
 
@@ -721,9 +881,32 @@ sore 21 Desember, audit pagi dan sore 22 Desember, serta audit pagi
 - [x] 93 unit test lolos
 - [x] README Day-3, versi tetap 0.1.0
 
+## Checklist Day-4
+
+- [x] Ekspor ICS satu solusi (`--ekspor ics`, `--mulai YYYY-MM-DD`
+  wajib, `--minggu N` 1–52 bawaan 16, `--solusi N`): satu `VEVENT`
+  berulang mingguan per pertemuan, `COUNT` minggu
+- [x] Zona waktu eksplisit Asia/Jakarta + `VTIMEZONE` (bukan
+  *floating*/UTC diam-diam); kemunculan pertama = hari kuliah
+  pertama pada/setelah tanggal mulai; selesai 24:00 digeser 00:00
+  hari berikutnya dengan `BYDAY` tetap hari aslinya
+- [x] *Escape* teks RFC 5545 (*backslash*/koma/titik-koma), lipat
+  baris maks 75 oktet aman UTF-8 *multibyte*, UID deterministik per
+  semester, `DTSTAMP` UTC, akhir baris CRLF
+- [x] Perbaikan audit sore 23 Desember dan pagi 24 Desember
+  + test regresi
+- [x] 121 unit test lolos
+- [x] README final Day-4, versi 0.2.0
+
 ## Roadmap
 
-- **Day-4** — ekspor ICS kalender + dokumentasi final v0.2.0.
+Selesai — Day-1 sampai Day-4 tuntas dan proyek ditutup di v0.2.0:
+periksa pilihan (`cek`), cari kombinasi bebas bentrok (`cari`),
+preferensi waktu lunak + skor, dan ekspor CSV/Markdown/ICS. Tidak
+ada Day-5 yang direncanakan; batasan yang tersisa (hari libur/
+UTS-UAS tidak dikecualikan dari ICS, satu zona waktu WIB, bobot
+penalti tetap, data katalog diisi sendiri) tercatat jujur di bagian
+*Batasan jujur* di atas.
 
 ## Lisensi
 
