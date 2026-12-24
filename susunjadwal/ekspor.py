@@ -156,25 +156,45 @@ _BYDAY = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 MAKS_MINGGU = 52
 
 
-def _uid_ics(mk, pilihan, per):
-    """UID deterministik dari kode+kelas+hari+jam.
+def _uid_ics(mk, pilihan, per, pertama):
+    """UID deterministik dari kode+kelas+hari+jam+tanggal pertama.
 
-    Ekspor ulang solusi yang sama menghasilkan UID yang sama, jadi
-    impor ulang ke aplikasi kalender memperbarui acara yang ada,
-    bukan menggandakannya.
+    Ekspor ulang solusi semester yang sama menghasilkan UID yang
+    sama, jadi impor ulang ke aplikasi kalender memperbarui acara
+    yang ada, bukan menggandakannya. Tanggal kemunculan pertama ikut
+    kunci supaya kelas yang sama di semester berbeda (mis. Feb dan
+    Agu) tidak bertabrakan UID-nya dan saling menimpa di kalender.
+    Kode/kelas dinormalkan huruf kecil: parser memperlakukan
+    IF301=if301 dan kelas A=a, jadi UID-nya pun harus sama.
     """
     import hashlib
-    kunci = "\x1f".join([mk.kode, pilihan.kelas, str(per.hari),
-                         str(per.mulai), str(per.selesai)])
+    kunci = "\x1f".join([mk.kode.strip().lower(),
+                         pilihan.kelas.strip().lower(), str(per.hari),
+                         str(per.mulai), str(per.selesai),
+                         pertama.isoformat()])
     sidik = hashlib.sha256(kunci.encode("utf-8")).hexdigest()[:24]
     return "susunjadwal-%s@susunjadwal" % sidik
 
 
+def _galat_tanggal_lewat_batas():
+    return ValueError(
+        "tanggal mulai semester dan jumlah minggu melewati batas "
+        "kalender 9999-12-31; mundurkan --mulai atau kurangi --minggu")
+
+
 def _tanggal_pertama(tanggal_mulai, hari):
     """Tanggal hari kuliah pertama pada/setelah tanggal mulai semester."""
-    from datetime import timedelta
+    from datetime import date, timedelta
     selisih = (hari - tanggal_mulai.weekday()) % 7
+    if tanggal_mulai.toordinal() + selisih > date.max.toordinal():
+        raise _galat_tanggal_lewat_batas()
     return tanggal_mulai + timedelta(days=selisih)
+
+
+def _format_tanggal(tanggal):
+    # Manual %04d: strftime %Y di Linux tidak zero-pad tahun < 1000,
+    # jadi --mulai 0001-01-01 akan keluar rusak ('10107T080000').
+    return "%04d%02d%02d" % (tanggal.year, tanggal.month, tanggal.day)
 
 
 def _stempel(tanggal, menit):
@@ -183,10 +203,12 @@ def _stempel(tanggal, menit):
     Selesai 24:00 sah di katalog; di ICS itu bukan T240000 di tanggal
     yang sama melainkan 00:00 hari berikutnya.
     """
-    from datetime import timedelta
+    from datetime import date, timedelta
     hari_extra, menit = divmod(menit, 24 * 60)
+    if tanggal.toordinal() + hari_extra > date.max.toordinal():
+        raise _galat_tanggal_lewat_batas()
     tanggal = tanggal + timedelta(days=hari_extra)
-    return "%sT%02d%02d00" % (tanggal.strftime("%Y%m%d"),
+    return "%sT%02d%02d00" % (_format_tanggal(tanggal),
                                menit // 60, menit % 60)
 
 
@@ -196,8 +218,9 @@ def ekspor_ics(solusi, tanggal_mulai, minggu=16, dtstamp=None):
     ``tanggal_mulai``: date awal semester; kemunculan pertama tiap
     pertemuan adalah hari kuliahnya yang pertama pada/setelah tanggal
     itu. ``minggu``: jumlah kemunculan (COUNT), bawaan 16 minggu
-    perkuliahan. ``dtstamp``: datetime UTC untuk DTSTAMP (bawaan
-    sekarang); bisa diisi untuk hasil yang deterministik di test.
+    perkuliahan. ``dtstamp``: datetime untuk DTSTAMP (bawaan
+    sekarang); yang ber-zona-waktu dikonversi ke UTC, yang naive
+    dianggap sudah UTC. Bisa diisi untuk hasil deterministik di test.
     """
     if isinstance(minggu, bool) or not isinstance(minggu, int) \
             or not 1 <= minggu <= MAKS_MINGGU:
@@ -206,7 +229,15 @@ def ekspor_ics(solusi, tanggal_mulai, minggu=16, dtstamp=None):
     if dtstamp is None:
         from datetime import datetime, timezone
         dtstamp = datetime.now(timezone.utc)
-    cap = dtstamp.strftime("%Y%m%dT%H%M%SZ")
+    if dtstamp.tzinfo is not None and dtstamp.utcoffset() is not None:
+        from datetime import timezone
+        try:
+            dtstamp = dtstamp.astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError(
+                "DTSTAMP melewati batas kalender saat dikonversi ke UTC")
+    cap = "%sT%02d%02d%02dZ" % (_format_tanggal(dtstamp), dtstamp.hour,
+                                 dtstamp.minute, dtstamp.second)
 
     baris = [
         "BEGIN:VCALENDAR",
@@ -228,6 +259,14 @@ def ekspor_ics(solusi, tanggal_mulai, minggu=16, dtstamp=None):
     ]
     for _, _, _, mk, p, per in _baris(solusi):
         pertama = _tanggal_pertama(tanggal_mulai, per.hari)
+        # Kemunculan terakhir (dan DTEND-nya bila selesai 24:00
+        # bergeser ke hari berikutnya) tidak boleh melewati
+        # 9999-12-31; hitung via ordinal supaya tidak OverflowError.
+        from datetime import date
+        terakhir = (pertama.toordinal() + (minggu - 1) * 7
+                    + per.selesai // (24 * 60))
+        if terakhir > date.max.toordinal():
+            raise _galat_tanggal_lewat_batas()
         ringkasan = "%s %s (kelas %s)" % (mk.kode, mk.nama, p.kelas)
         rincian = "%s %s, kelas %s, %d SKS, %s" % (
             mk.kode, mk.nama, p.kelas, mk.sks,
@@ -236,7 +275,7 @@ def ekspor_ics(solusi, tanggal_mulai, minggu=16, dtstamp=None):
             rincian += ", dosen " + p.dosen
         baris += [
             "BEGIN:VEVENT",
-            "UID:" + _uid_ics(mk, p, per),
+            "UID:" + _uid_ics(mk, p, per, pertama),
             "DTSTAMP:" + cap,
             "DTSTART;TZID=%s:%s" % (ZONA_WAKTU,
                                     _stempel(pertama, per.mulai)),
